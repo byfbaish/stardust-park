@@ -328,25 +328,46 @@ registerAvatar({
    6. 行走系统：两位角色（Muse / 游客）在同一座园子里散步、骑木马
 ============================================================ */
 const WALK_NODES = {
-  home:     { x: 0,     z: 13.6 },
-  ticket:   { x: -12.4, z: 9.6 },
-  j1:       { x: -6.8,  z: 9.8 },
-  j2:       { x: -6.6,  z: 2.6 },
-  ferris:   { x: -5.6,  z: -1.8 },
-  carousel: { x: 0.5,   z: 6.4 },
-  corridor: { x: 4.2,   z: 6.6 },
-  popcorn:  { x: 9.4,   z: 6.0 },
-  j4:       { x: 11.9,  z: 6.6 },
-  ghost:    { x: 12.0,  z: 4.4 },
-  wish:     { x: 5.2,   z: 12.9 }
+  gate:     { x: 0,     z: 20.2 },
+  home:     { x: 0,     z: 15.3 },
+  ticket:   { x: -7.2,  z: 20.2 },
+  R0:       { x: 6,     z: 2 },
+  R45:      { x: 4.243, z: 6.243 },
+  wish:     { x: 0,     z: 8 },
+  R135:     { x: -4.243,z: 6.243 },
+  R180:     { x: -6,    z: 2 },
+  R225:     { x: -4.243,z: -2.243 },
+  R270:     { x: 0,     z: -4 },
+  R315:     { x: 4.243, z: -2.243 },
+  hSW:      { x: -5.145,z: 5.087 },
+  hF:       { x: -5.17, z: -1.05 },
+  hT:       { x: -3.38, z: -2.96 },
+  carousel: { x: -11.84,z: 9.10 },
+  sweet:    { x: -16.4, z: 2.4 },
+  ferris:   { x: -13.4, z: -5.6 },
+  coaster:  { x: -26.4, z: -4.2 },
+  theater:  { x: -9.76, z: -12.32 },
+  ghost:    { x: 15.2,  z: 1.8 },
+  popcorn:  { x: 16.9,  z: 4.0 },
+  lake:     { x: 18.3,  z: 7.8 },
+  sw1:      { x: -8.5,  z: 21.8 },
+  sw2:      { x: -17.2, z: 21.4 },
+  sw3:      { x: -24.8, z: 20.2 },
+  mono:     { x: -24.8, z: 11.0 }
 };
 const WALK_EDGES = [
-  ['home','j1'], ['home','carousel'], ['home','wish'], ['home','corridor'],
-  ['j1','ticket'], ['j1','j2'], ['j1','carousel'],
-  ['j2','ferris'],
-  ['carousel','corridor'],
-  ['corridor','popcorn'],
-  ['popcorn','j4'], ['j4','ghost']
+  // 中央广场环路（8 段短弦，围池而行）
+  ['R0','R45'], ['R45','wish'], ['wish','R135'], ['R135','R180'],
+  ['R180','R225'], ['R225','R270'], ['R270','R315'], ['R315','R0'],
+  // 放射大道
+  ['wish','home'], ['home','gate'], ['gate','ticket'],
+  ['R0','ghost'], ['ghost','popcorn'], ['popcorn','lake'],
+  ['R180','sweet'],
+  ['R135','hSW'], ['hSW','R180'], ['hSW','carousel'],
+  ['R180','hF'], ['R225','hF'], ['hF','ferris'], ['ferris','coaster'],
+  ['R225','hT'], ['hT','R270'], ['hT','theater'],
+  // 西南外环 → 高架列车站
+  ['gate','sw1'], ['sw1','sw2'], ['sw2','sw3'], ['sw3','mono']
 ];
 const WALK_ADJ = {};
 (function(){

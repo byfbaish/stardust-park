@@ -7,9 +7,10 @@ const V2 = {
   coaster: { x: -36, z: -11 },
   theater: { x: -15, z: -20 },
   mono:    { cx: 0, cz: -2, rx: 39, rz: 31, y: 9.2 },
-  tower:   { x: 2.5, z: -14 },
-  sweet:   { x: -12.2, z: 0.2 },
-  ghost:   { x: 14.6, z: -5.2, lx: 0, lz: 4.2 }
+  tower:   { x: 0, z: -16 },
+  sweet:   { x: -16.4, z: 5.4, ry: Math.PI },
+  ghost:   { x: 15.5, z: -8.5, lx: 0, lz: 4.2 },
+  paradeOval: { x: 0, z: 30.2, rx: 26, rz: 6 }
 };
 
 function v2CanvasTex(w, h, draw, rx, ry){
@@ -92,29 +93,27 @@ function v2SegDist(px, pz, ax, az, bx, bz){
   let t = L2 ? (wx * vx + wz * vz) / L2 : 0; t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
 }
-const V2_PATH_PTS = [[-16,10.2],[-11.5,9.6],[-6.5,7.4],[-2.8,5.2],[1.2,5.4],[5.2,5.4],[8.9,6.6],[10.6,8.8],[8.5,12.6]];
-const V2_PARADE_PTS = [[-10.5,11.8],[-4.5,12.5],[2.0,12.7],[8.5,12.3],[14.8,9.4]];
 function v2Blocked(x, z, pad){
   pad = pad || 0;
-  // 围栏外 / 广场 / 许愿湖（含石岸）
+  // 围栏外 / 中央广场 / 许愿湖（含石岸）
   if((x / 56) ** 2 + ((z + 2) / 46) ** 2 > 1.0) return true;
   if(Math.hypot(x, z - 2) < 11.9 + pad) return true;
   if((x - 28) ** 2 / (8.7 + pad) ** 2 + (z - 6) ** 2 / (8.2 + pad) ** 2 <= 1) return true;
   // 过山车（含车站）/ 鬼屋宅邸（含院子与枯树）
   if(x > -45.8 - pad && x < -24.2 + pad && z > -19.6 - pad && z < -4.4 + pad) return true;
-  if(x > 8.4 - pad && x < 20.5 + pad && z > -9.6 - pad && z < 2.8 + pad) return true;
-  if(Math.hypot(x - 7.4, z + 2.0) < 1.0 + pad || Math.hypot(x - 22.0, z + 4.0) < 1.0 + pad || Math.hypot(x - 20.8, z - 1.4) < 0.9 + pad) return true;
-  // 钟楼 / 剧场 / 摩天轮 / 旋转木马 / 售票亭 / 爆米花 / 许愿池 / 拱门 / 甜品车
-  if(Math.abs(x - 2.5) < 3.0 + pad && Math.abs(z + 14) < 3.0 + pad) return true;
+  if(x > 8.8 - pad && x < 23.5 + pad && z > -13.4 - pad && z < 0.2 + pad) return true;
+  // 钟楼 / 剧场 / 摩天轮底座 / 旋转木马
+  if(Math.abs(x - V2.tower.x) < 3.1 + pad && Math.abs(z - V2.tower.z) < 3.1 + pad) return true;
   if(v2InTheaterFoot(x, z, pad)) return true;
-  if(Math.hypot(x - 0.5, z - 0.5) < 5.6 + pad) return true;
-  if(Math.abs(x + 8.5) < 3.8 + pad && Math.abs(z + 7) < 2.2 + pad) return true;
-  if(Math.abs(x + 15) < 2.6 + pad && z > 5.0 - pad && z < 8.8 + pad) return true;
-  if(Math.abs(x - 9) < 1.6 + pad && z > 2.3 - pad && z < 4.6 + pad) return true;
-  if(Math.hypot(x - 8.5, z - 10.5) < 3.9 + pad) return true;
-  if(x > 7.0 - pad && x < 13.4 + pad && z > 12.6 - pad && z < 15.0 + pad) return true;
-  { const sx = x + 12.2, sz = z - 0.2, c = Math.cos(-0.4), s = Math.sin(-0.4);
-    if(Math.abs(sx * c - sz * s) < 2.2 + pad && Math.abs(sx * s + sz * c) < 1.6 + pad) return true; }
+  if(Math.abs(x + 13.4) < 3.7 + pad && Math.abs(z + 9.2) < 2.1 + pad) return true;
+  if(Math.hypot(x + 17.5, z - 12.5) < 5.6 + pad) return true;
+  // 售票亭 / 爆米花摊 / 甜品车 / 拱门立柱
+  if(Math.abs(x + 7.2) < 2.4 + pad && z > 15.7 - pad && z < 19.1 + pad) return true;
+  { const dx = x - 14.6, dz = z - 6.2, c = Math.cos(2.356), s = Math.sin(2.356);
+    if(Math.abs(dx * c - dz * s) < 2.2 + pad && Math.abs(dx * s + dz * c) < 1.6 + pad) return true; }
+  { const S = V2.sweet, dx = x - S.x, dz = z - S.z, c = Math.cos(S.ry), s = Math.sin(S.ry);
+    if(Math.abs(dx * c - dz * s) < 2.4 + pad && Math.abs(dx * s + dz * c) < 1.7 + pad) return true; }
+  if(Math.hypot(Math.abs(x) - 2.84, z - 17.6) < 0.7 + pad) return true;
   // 高架单轨：轨道带 + 立柱 + 车站 + 楼梯落点
   if(Math.abs(Math.sqrt((x / 39) ** 2 + ((z + 2) / 31) ** 2) - 1) < 0.032 + pad / 31) return true;
   for(let i = 0; i < 22; i++){
@@ -123,9 +122,21 @@ function v2Blocked(x, z, pad){
   }
   if(x > -34.4 - pad && x < -26.6 + pad && z > 14.6 - pad && z < 20.0 + pad) return true;
   if(Math.hypot(x + 25.5, z - 13.3) < 1.9 + pad) return true;
-  // 主路 / 花车巡游路线
-  for(let i = 0; i < V2_PATH_PTS.length - 1; i++){ if(v2SegDist(x, z, V2_PATH_PTS[i][0], V2_PATH_PTS[i][1], V2_PATH_PTS[i + 1][0], V2_PATH_PTS[i + 1][1]) < 1.3 + pad) return true; }
-  for(let i = 0; i < V2_PARADE_PTS.length - 1; i++){ if(v2SegDist(x, z, V2_PARADE_PTS[i][0], V2_PARADE_PTS[i][1], V2_PARADE_PTS[i + 1][0], V2_PARADE_PTS[i + 1][1]) < 1.7 + pad) return true; }
+  // 道路：使用 buildGround 实际采样出的折线段
+  if(structures.pathSegs){
+    const segs = structures.pathSegs;
+    for(let i = 0; i < segs.length; i++){
+      const s = segs[i];
+      if(v2SegDist(x, z, s[0], s[1], s[2], s[3]) < 1.35 + pad) return true;
+    }
+  }
+  // 南侧花车巡游椭圆大道
+  { const P = V2.paradeOval, S = 24;
+    for(let i = 0; i < S; i++){
+      const a1 = i / S * Math.PI * 2, a2 = (i + 1) / S * Math.PI * 2;
+      if(v2SegDist(x, z, P.x + Math.cos(a1) * P.rx, P.z + Math.sin(a1) * P.rz, P.x + Math.cos(a2) * P.rx, P.z + Math.sin(a2) * P.rz) < 1.7 + pad) return true;
+    }
+  }
   return false;
 }
 function v2Lamp(x, z, h){
@@ -192,8 +203,8 @@ function buildV2Forest(){
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.16, rh, 5), tuftMat);
     m.position.set(x, 0.2, z); scene.add(m);
   }
-  // 新增路灯（避开花坛 / 湖岸灯 / 枯树 / 高架立柱）
-  [[-15, 25], [-31, 10], [-21, 5.5], [7.6, -9.6], [21.6, -1.6], [17.5, 9.5], [34, 20], [-4, -24], [-25, -22], [19, -16], [-36, 18], [6, 24]].forEach(function(p){ v2Lamp(p[0], p[1]); });
+  // 新增路灯（v2.1 布局重排，避开设施 / 道路 / 花坛 / 湖岸灯 / 枯树 / 高架立柱）
+  [[-30, 13.5], [-32.5, 11.8], [-21, 5.5], [7.6, -9.6], [26, -6.5], [20.0, 10.4], [34, 20], [-4, -24], [-29, -25.5], [20.8, -17.2], [-36, 18], [6, 21.4], [-10.0, 11.0], [-19.2, 19.2], [-17.6, -7.6]].forEach(function(p){ v2Lamp(p[0], p[1]); });
   // 额外云
   if(structures.clouds && structures.cloudMat){
     for(let i = 0; i < 10; i++){
@@ -422,8 +433,25 @@ function buildLake(){
     lanterns.push({ grp: lg, ang: Math.atan2(dz, dx), rad: clamp(Math.hypot(dx, dz), 0.25, 0.82), sp: (Math.random() < 0.5 ? -1 : 1) * 0.05, ph: Math.random() * 6 });
     while(lanterns.length > 30){ const old = lanterns.shift(); g.remove(old.grp); }
   }
-  // 湖岸灯
-  for(let i = 0; i < 8; i++){ const a = i / 8 * Math.PI * 2; v2Lamp(L.x + Math.cos(a) * (L.rx + 2.2), L.z + Math.sin(a) * (L.rz + 2.2)); }
+  // 湖岸灯（错开 22.5°，避开鬼屋栅栏东端与东大道）
+  for(let i = 0; i < 8; i++){ const a = (i + 0.5) / 8 * Math.PI * 2; v2Lamp(L.x + Math.cos(a) * (L.rx + 2.2), L.z + Math.sin(a) * (L.rz + 2.2)); }
+  // 西南木栈桥码头：承接东大道终点（世界 18.3, 7.8）→ 伸入湖面
+  { const dock = new THREE.Group();
+    const dockWood = stdMat(0x6a4a3a, { roughness: 0.9 }), dockWoodD = stdMat(0x4a3428, { roughness: 0.95 });
+    const deck = boxMesh(4.1, 0.16, 1.5, dockWood, -9.05, 0.56, 1.55); deck.rotation.y = 0.338; dock.add(deck);
+    for(let i = 0; i < 5; i++){
+      const t = i / 4, px = -10.6 + t * 3.3, pz = 2.1 - t * 1.0;
+      const plank = boxMesh(0.08, 0.18, 1.62, dockWoodD, px, 0.57, pz); plank.rotation.y = 0.338; dock.add(plank);
+    }
+    [[-10.5, 2.06, 0.66], [-7.45, 1.10, 0.66], [-10.5, 0.92, -0.7], [-7.45, -0.04, -0.7]].forEach(function(p){
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.5, 8), dockWoodD); post.position.set(p[0], 0.12, p[1]); dock.add(post);
+    });
+    const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.5, 8), dockWoodD); lampPost.position.set(-7.35, 1.25, 1.25); dock.add(lampPost);
+    const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), emiMat(0xffd98a, 2.2)); lampOrb.position.set(-7.35, 2.05, 1.25); dock.add(lampOrb);
+    const lampGlow = makeGlowSprite(0xffd98a, 2.2, 0.6); lampGlow.position.set(-7.35, 2.05, 1.25); dock.add(lampGlow);
+    if(structures.poleGlows) structures.poleGlows.push(lampGlow);
+    g.add(dock);
+  }
   structures.lake = { group: g, waterMat: waterMat, drops: drops, boats: boats, koi: koi, lanterns: lanterns, addLantern: addLantern };
 }
 
@@ -487,7 +515,7 @@ function buildTheater(){
 
 /* ----- 云朵甜品车 ----- */
 function buildSweetCart(){
-  const S = V2.sweet; const g = new THREE.Group(); g.position.set(S.x, 0, S.z); g.rotation.y = -0.4;
+  const S = V2.sweet; const g = new THREE.Group(); g.position.set(S.x, 0, S.z); g.rotation.y = (S.ry !== undefined ? S.ry : -0.4);
   const cream = stdMat(0xfff0dc, { roughness: 0.8 }), pink = stdMat(0xffb3c7, { emissive: 0x8a3550, emissiveIntensity: 0.28 }), mint = stdMat(0x9fe8d0, { emissive: 0x2a7a66, emissiveIntensity: 0.28 });
   g.add(boxMesh(3.4, 1.3, 1.9, cream, 0, 1.35, 0));
   for(let i = 0; i < 4; i++) g.add(boxMesh(0.5, 1.34, 1.94, i % 2 ? pink : mint, -1.28 + i * 0.85, 1.36, 0));

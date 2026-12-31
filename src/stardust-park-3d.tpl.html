@@ -798,13 +798,13 @@ function flyTo(v3, dur, onArrive){
    7. 场景搭建（3D 游乐园）
 ============================================================ */
 const POS = {
-  ticket:  { x:-15,  z:6.5 },
-  ferris:  { x:-8.5, z:-7 },
-  carousel:{ x:0.5,  z:0.5 },
-  popcorn: { x:9,    z:3.5 },
-  ghost:   { x:14,   z:-3.2 },
-  pool:    { x:8.5,  z:10.5 },
-  arch:    { x:10.2, z:13.8 }
+  ticket:  { x:-7.2, z:17.4 },          // 南入口西侧（拱门旁）
+  ferris:  { x:-13.4, z:-9.2 },         // 西北花园
+  carousel:{ x:-17.5, z:12.5 },         // 西南花园（独立小广场）
+  popcorn: { x:14.6, z:6.2, ry:2.356 }, // 东大道（鬼屋 → 湖）路旁
+  ghost:   { x:15.5, z:-8.5 },          // 东北（旧位置仅模板残留，V2 用 V2.ghost）
+  pool:    { x:0, z:2 },                // 正中央：中央广场许愿池
+  arch:    { x:0, z:17.6 }              // 南轴线正门
 };
 const structures = {};
 const pickList = [];
@@ -882,23 +882,58 @@ function buildSkyline(){
 
 /* ----- 地面 / 小路 / 萤火 ----- */
 function buildGround(){
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), stdMat(0x0b1829, { roughness: 1 }));
+  const groundMat = stdMat(0x0b1829, { roughness: 1 }); structures.groundMat = groundMat;
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(130, 64), groundMat);
   ground.rotation.x = -Math.PI/2; ground.position.y = 0; scene.add(ground);
-  const plaza = new THREE.Mesh(new THREE.CircleGeometry(9.2, 48), stdMat(0x14203c, { roughness: 1 }));
+  const plazaMat = stdMat(0x14203c, { roughness: 1 }); structures.plazaMat = plazaMat;
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(11.5, 56), plazaMat);
   plaza.rotation.x = -Math.PI/2; plaza.position.set(0, 0.015, 2.0); scene.add(plaza);
-  // 小路
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-16,0,10.2), new THREE.Vector3(-11.5,0,9.6), new THREE.Vector3(-6.5,0,7.4),
-    new THREE.Vector3(-2.8,0,5.2), new THREE.Vector3(1.2,0,5.4), new THREE.Vector3(5.2,0,5.4),
-    new THREE.Vector3(8.9,0,6.6), new THREE.Vector3(10.6,0,8.8), new THREE.Vector3(8.5,0,12.6)
-  ]);
-  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, 0.95, 8, false), stdMat(0x2e2b4c, { emissive: 0x241a36, emissiveIntensity: 0.55, roughness: 0.95 }));
-  tube.scale.y = 0.06; tube.position.y = 0.055; scene.add(tube);
+  // 西式园林路网：以中央许愿池为圆心的环形步道 + 放射大道（南门 / 钟楼 / 鬼屋·湖 / 甜品车 / 木马 / 摩天轮 / 剧场 / 过山车 / 西南外环）
+  const pathMat = stdMat(0x2e2b4c, { emissive: 0x241a36, emissiveIntensity: 0.55, roughness: 0.95 }); structures.pathMat = pathMat;
+  const PC = { x: 0, z: 2 }, RING_R = 6.0, RINGN = 20;
+  const ringPts = [];
+  for(let i = 0; i < RINGN; i++){
+    const a = i / RINGN * Math.PI * 2;
+    ringPts.push(new THREE.Vector3(PC.x + Math.cos(a) * RING_R, 0, PC.z + Math.sin(a) * RING_R));
+  }
+  const ringCurve = new THREE.CatmullRomCurve3(ringPts, true);
+  const spokes = [
+    [[0, 8], [0, 11.5], [0, 15.3], [0, 17.6], [0, 21.2]],                    // 南：入口拱门 → 中央广场
+    [[0, -4], [0, -9.5], [0, -11.0]],                                         // 北：钟楼前
+    [[6, 2], [11.5, 2], [15.2, 1.8], [16.6, 4.2], [18.3, 7.8]],              // 东：鬼屋门前 → 许愿湖码头
+    [[-6, 2], [-11.5, 2], [-14.0, 2.05], [-16.4, 2.3]],                      // 西：云朵甜品车
+    [[-5.145, 5.087], [-9.86, 7.92], [-11.84, 9.10]],                        // 西南：旋转木马
+    [[-5.17, -1.05], [-10.9, -4.15], [-13.4, -5.6]],                         // 西北：摩天轮
+    [[-3.38, -2.96], [-6.48, -7.50], [-9.76, -12.32]],                       // 北偏西：星光剧场
+    [[-13.4, -5.6], [-19.5, -5.4], [-24.6, -4.7], [-26.4, -4.2]],            // 西支路：星环过山车
+    [[0, 20.2], [-8.5, 21.8], [-17.2, 21.4], [-24.8, 20.2], [-24.8, 11.0]]   // 西南外环：高架列车站
+  ];
+  const pathSegs = [];
+  const sampleCurve = function(curve, closed, n){
+    let prev = null;
+    for(let i = 0; i <= n; i++){
+      const u = closed ? (i % n) / n : i / n;
+      const p = curve.getPointAt(Math.min(1, u));
+      if(prev) pathSegs.push([prev.x, prev.z, p.x, p.z]);
+      prev = p;
+    }
+  };
+  const addTube = function(curve, closed, segs){
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.95, 8, closed), pathMat);
+    tube.scale.y = 0.06; tube.position.y = 0.055; scene.add(tube);
+    sampleCurve(curve, closed, 120);
+  };
+  addTube(ringCurve, true, 96);
+  spokes.forEach(function(pts){
+    const curve = new THREE.CatmullRomCurve3(pts.map(function(p){ return new THREE.Vector3(p[0], 0, p[1]); }), false, 'catmullrom', 0.5);
+    addTube(curve, false, 72);
+  });
+  structures.pathSegs = pathSegs;
   // 地面发光点（萤火）
   const N = 110, p = new Float32Array(N*3);
   const r = mulberry32(7);
   for(let i=0;i<N;i++){
-    const a = r()*Math.PI*2, d = 6 + r()*30;
+    const a = r()*Math.PI*2, d = 7 + r()*46;
     p[i*3] = Math.cos(a)*d; p[i*3+1] = 0.25 + r()*0.5; p[i*3+2] = Math.sin(a)*d + 2;
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -1076,7 +1111,7 @@ function buildCarousel(){
 
 /* ----- 爆米花摊 ----- */
 function buildPopcorn(){
-  const g = new THREE.Group(); g.position.set(POS.popcorn.x, 0, POS.popcorn.z);
+  const g = new THREE.Group(); g.position.set(POS.popcorn.x, 0, POS.popcorn.z); g.rotation.y = POS.popcorn.ry || 0;
   const red = stdMat(0xd6455f, { emissive: 0x8a2038, emissiveIntensity: 0.28 });
   const cream = stdMat(0xffe6c4);
   g.add(boxMesh(2.3, 1.25, 1.5, red, 0, 1.05, 0));
@@ -1162,47 +1197,100 @@ function buildGhostHouse(){
   ghostStruct = { group: gg, bodyMat: bodyMat, update(t){ for(let i=0;i<tails.length;i++) tails[i].position.y = -0.42 + Math.sin(t*3 + i*1.4)*0.06; lantGlow.material.opacity = 0.6 + 0.3*Math.sin(t*3.2); } };
 }
 
-/* ----- 许愿池 ----- */
+/* ----- 许愿池（中央广场核心 · 池中星冠缪斯雕塑） ----- */
 function buildPool(){
   const g = new THREE.Group(); g.position.set(POS.pool.x, 0, POS.pool.z);
-  const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.38, 0.62, 40), stdMat(0x4b4a86, { roughness: 0.8 })); basin.position.y = 0.31; g.add(basin);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(3.18, 0.17, 10, 64), stdMat(0xffd98a, { emissive: 0xffd98a, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.4 }));
-  rim.rotation.x = Math.PI/2; rim.position.y = 0.62; g.add(rim);
+  // 中央大水池（半径 4.3）
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.25, 4.5, 0.72, 56), stdMat(0x4b4a86, { roughness: 0.8 })); basin.position.y = 0.36; g.add(basin);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.26, 0.2, 10, 72), stdMat(0xffd98a, { emissive: 0xffd98a, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.4 }));
+  rim.rotation.x = Math.PI/2; rim.position.y = 0.74; g.add(rim);
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x1d456f, emissive: 0x1c86c0, emissiveIntensity: 0.5, roughness: 0.15, metalness: 0.4 });
-  const water = new THREE.Mesh(new THREE.CircleGeometry(2.9, 48), waterMat); water.rotation.x = -Math.PI/2; water.position.y = 0.635; g.add(water);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(3.98, 56), waterMat); water.rotation.x = -Math.PI/2; water.position.y = 0.76; g.add(water);
+  // 中央雕塑：星冠缪斯（大理石像，右手高举星屑）
+  const marble = stdMat(0xf0e9ff, { roughness: 0.42, metalness: 0.08, emissive: 0x5a4a8a, emissiveIntensity: 0.16 });
+  const marbleD = stdMat(0xc9bfe6, { roughness: 0.5, metalness: 0.06, emissive: 0x3a3070, emissiveIntensity: 0.12 });
+  const gold = stdMat(0xffd98a, { metalness: 0.75, roughness: 0.28, emissive: 0xffb84d, emissiveIntensity: 0.42 });
+  const stoneM = stdMat(0x6a6598, { roughness: 0.82 });
+  const addAt = function(mesh, x, y, z, rx, ry, rz){ mesh.position.set(x, y, z); if(rx) mesh.rotation.x = rx; if(ry) mesh.rotation.y = ry; if(rz) mesh.rotation.z = rz; g.add(mesh); return mesh; };
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.15, 0.62, 36), stoneM), 0, 1.06, 0);
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 0.6, 32), marbleD), 0, 1.67, 0);
+  addAt(new THREE.Mesh(new THREE.TorusGeometry(1.48, 0.07, 8, 40), gold), 0, 1.97, 0, Math.PI / 2);
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.98, 1.15, 24), marble), 0, 2.55, 0);
+  addAt(new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.08, 8, 32), gold), 0, 3.12, 0, Math.PI / 2);
+  // 裙摆 / 束腰 / 躯干
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 1.0, 2.7, 20), marble), 0, 4.45, 0);
+  addAt(new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.075, 8, 28), gold), 0, 5.25, 0, Math.PI / 2);
+  addAt(new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.62, 6, 14), marble), 0, 5.95, 0);
+  // 肩 / 颈 / 头 / 发髻
+  addAt(new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 10), marble), 0, 6.42, 0);
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.26, 10), marble), 0, 6.72, 0);
+  addAt(new THREE.Mesh(new THREE.SphereGeometry(0.33, 18, 14), marble), 0, 7.02, 0.02);
+  addAt(new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), marbleD), 0, 7.1, -0.1);
+  // 星冠
+  addAt(new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.05, 8, 24), gold), 0, 7.27, 0.02, Math.PI / 2);
+  for(let i = 0; i < 5; i++){
+    const a = i / 5 * Math.PI * 2 - Math.PI / 2;
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 4), gold);
+    addAt(sp, Math.cos(a) * 0.29, 7.42, 0.02 + Math.sin(a) * 0.29);
+  }
+  // 双臂：左臂轻挽披帛，右臂高举星屑
+  g.add(beam(-0.38, 6.3, 0.04, -1.0, 5.55, 0.3, 0.11, marble));
+  g.add(beam(-1.0, 5.55, 0.3, -0.78, 6.12, 0.55, 0.09, marble));
+  g.add(beam(0.38, 6.3, 0.04, 0.95, 6.95, 0.24, 0.11, marble));
+  g.add(beam(0.95, 6.95, 0.24, 0.82, 7.6, 0.35, 0.09, marble));
+  // 腰间披帛（两道弧带）
+  const drape1 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.09, 6, 20, Math.PI * 1.25), marbleD);
+  addAt(drape1, -0.3, 5.1, -0.2, Math.PI / 2, 0.3, 0.4);
+  const drape2 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.075, 6, 18, Math.PI), marbleD);
+  addAt(drape2, 0.38, 5.0, -0.15, Math.PI / 2, -0.4, 1.2);
+  // 高举的星屑
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.38), emiMat(0xffe08a, 1.9));
+  addAt(star, 0.82, 7.88, 0.35);
+  const starGlow = makeGlowSprite(0xffe08a, 4.2, 0.62); starGlow.position.set(0.82, 7.88, 0.35); g.add(starGlow);
+  const topGlow = makeGlowSprite(0xffd98a, 3.0, 0.4); topGlow.position.set(0, 7.1, 0); g.add(topGlow);
+  // 水花（内圈 8 股 + 外圈 10 股）
   const drops = []; const dropMat = emiMat(0xbfeaff, 1.9);
-  for(let i=0;i<8;i++){ const d = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), dropMat); g.add(d); drops.push(d); }
+  for(let i = 0; i < 18; i++){ const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), dropMat); g.add(d); drops.push(d); }
+  // 池沿彩灯
   const lights = [];
-  for(let i=0;i<10;i++){
-    const s = makeGlowSprite(BULB_COLORS[i%4], 0.95, 0.62);
-    const a = i * Math.PI * 2 / 10; s.position.set(Math.cos(a)*2.2, 0.86, Math.sin(a)*2.2); g.add(s); lights.push(s);
+  for(let i = 0; i < 14; i++){
+    const s = makeGlowSprite(BULB_COLORS[i%4], 1.0, 0.62);
+    const a = i * Math.PI * 2 / 14; s.position.set(Math.cos(a)*3.55, 0.95, Math.sin(a)*3.55); g.add(s); lights.push(s);
   }
   const ripples = [];
-  for(let i=0;i<6;i++){
+  for(let i = 0; i < 6; i++){
     const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 40), new THREE.MeshBasicMaterial({ color: 0xc8f0ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-    m.rotation.x = -Math.PI/2; m.position.y = 0.665; m.visible = false; g.add(m);
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.79; m.visible = false; g.add(m);
     ripples.push({ mesh: m, active: false, life: 0, r: 0 });
   }
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.045, 16), emiMat(0xffd98a, 2.2));
   coin.rotation.x = Math.PI/2; coin.visible = false; g.add(coin);
+  const poolLight = new THREE.PointLight(0x8fd8ff, 16, 18, 2); poolLight.position.set(0, 4.2, 0); g.add(poolLight); poolLight.userData.base = 16; dimLights.push(poolLight);
   scene.add(g);
   structures.pool = { group: g, water: water, waterMat: waterMat, drops: drops, lights: lights, ripples: ripples, coin: coin, coinState: { active: false, t: 0 },
     addRipple(wx, wz){
-      let dx = clamp(wx - POS.pool.x, -2.4, 2.4), dz = clamp(wz - POS.pool.z, -2.4, 2.4);
+      let dx = clamp(wx - POS.pool.x, -3.2, 3.2), dz = clamp(wz - POS.pool.z, -3.2, 3.2);
+      const dd = Math.hypot(dx, dz); if(dd < 2.25){ const k = 2.25 / Math.max(dd, 0.01); dx *= k; dz *= k; }
       const r = ripples.find(x => !x.active); if(!r) return;
       r.active = true; r.life = 1; r.r = 0.35; r.mesh.position.x = dx; r.mesh.position.z = dz; r.mesh.visible = true;
     },
     tossCoin(wx, wz){
-      let dx = clamp(wx - POS.pool.x, -1.6, 1.6), dz = clamp(wz - POS.pool.z, -1.2, 1.2);
+      let dx = clamp(wx - POS.pool.x, -2.9, 2.9), dz = clamp(wz - POS.pool.z, -2.9, 2.9);
+      if(Math.hypot(dx, dz) > 3.0){ dx *= 0.85; dz *= 0.85; }
       this.coinState.active = true; this.coinState.t = 0;
-      coin.position.set(dx, 4.6, dz); coin.visible = true;
+      coin.position.set(dx, 5.8, dz); coin.visible = true;
     },
     update(t, dt){
-      for(let i=0;i<drops.length;i++){
-        const ph = (t*0.85 + i/drops.length) % 1;
-        const a = i * Math.PI / 4 + 0.4, rad = 0.2 + ph * 1.25;
-        drops[i].position.set(Math.cos(a)*rad, 0.75 + Math.sin(ph*Math.PI)*1.35, Math.sin(a)*rad);
-        drops[i].material.emissiveIntensity = 1.6;
+      for(let i = 0; i < drops.length; i++){
+        const inner = i % 2 === 0;
+        const idx = inner ? (i >> 1) : ((i - 1) >> 1);
+        const cnt = inner ? 8 : 10;
+        const ph = (t * (inner ? 0.9 : 0.72) + idx / cnt) % 1;
+        const a = idx / cnt * Math.PI * 2 + (inner ? 0.35 : 0.1);
+        const rad = inner ? (2.0 + ph * 1.05) : (2.9 + ph * 0.85);
+        const y = inner ? (1.3 + Math.sin(ph * Math.PI) * 2.4) : (1.0 + Math.sin(ph * Math.PI) * 1.5);
+        drops[i].position.set(Math.cos(a)*rad, y, Math.sin(a)*rad);
+        drops[i].material.emissiveIntensity = 1.5 + 0.4 * Math.sin(t * 3 + i);
       }
       for(let i=0;i<lights.length;i++) lights[i].material.opacity = 0.45 + 0.28*Math.sin(t*2 + i*1.3);
       for(const r of ripples){
@@ -1214,22 +1302,24 @@ function buildPool(){
       }
       if(this.coinState.active){
         this.coinState.t += dt;
-        coin.position.y = 4.6 - 3.9 * Math.min(1, this.coinState.t / 0.55) * Math.min(1, this.coinState.t / 0.55);
+        const k = Math.min(1, this.coinState.t / 0.58);
+        coin.position.y = 5.8 - 5.0 * k * k;
         coin.rotation.z = t * 9;
-        if(this.coinState.t > 0.62 && coin.visible){
+        if(this.coinState.t > 0.66 && coin.visible){
           coin.visible = false; this.coinState.active = false;
           this.addRipple(POS.pool.x + coin.position.x, POS.pool.z + coin.position.z);
         }
       }
       waterMat.emissiveIntensity = 0.47 + 0.09*Math.sin(t*1.6);
+      starGlow.material.opacity = 0.5 + 0.12 * Math.sin(t * 2.2);
     }
   };
 }
 
 /* ----- 入口拱门 + 灯柱 + 花串灯 ----- */
 function buildArchAndLamps(){
-  // 拱门（放在左前方不挡中央视野）
-  const g = new THREE.Group(); g.position.set(POS.arch.x, 0, POS.arch.z); g.rotation.y = -0.32; g.scale.setScalar(0.86);
+  // 入口拱门：正南轴线（广场 ↔ 南门大道中段）
+  const g = new THREE.Group(); g.position.set(POS.arch.x, 0, POS.arch.z); g.rotation.y = 0; g.scale.setScalar(0.86);
   const pillarM = stdMat(0x3b2a5c, { emissive: 0x2a1e4a, emissiveIntensity: 0.45 });
   const bulbSet = BULB_COLORS.map(c => emiMat(c, 2.0));
   for(const sx of [-3.3, 3.3]){
@@ -1248,9 +1338,9 @@ function buildArchAndLamps(){
   scene.add(g);
   structures.arch = { group: g, bulbSet: bulbSet };
 
-  // 灯柱
+  // 灯柱：沿中央广场环路外缘 7 根（半径 11.9，避开各放射大道路口）
   const poleMat = stdMat(0x2c2a5c, { metalness: 0.3, roughness: 0.5 });
-  const poles = [[-14.2, 11.6], [-5.6, 12.7], [3.6, 12.8], [13.4, 12.0], [-2.0, 7.2], [4.6, 8.6]];
+  const poles = [[9.12, 9.65], [5.03, 12.78], [-5.03, 12.78], [-9.12, 9.65], [-11.72, -0.07], [-8.70, -6.11], [8.84, -5.96]];
   const poleGlows = [];
   for(const p of poles){
     const grp = new THREE.Group(); grp.position.set(p[0], 0, p[1]);
@@ -1261,15 +1351,12 @@ function buildArchAndLamps(){
   }
   structures.poleGlows = poleGlows;
 
-  // 花串灯
-  const strings = [
-    [[-14.2, 4.5, 11.6], [-5.6, 4.5, 12.7], 0.55, 9, 0],
-    [[-5.6, 4.5, 12.7], [3.6, 4.5, 12.8], 0.55, 10, 1],
-    [[3.6, 4.5, 12.8], [13.4, 4.5, 12.0], 0.6, 11, 2],
-    [[13.4, 4.5, 12.0], [14.0, 4.3, 0.7], 1.3, 14, 3],
-    [[-14.2, 4.5, 11.6], [-15.0, 3.6, 7.6], 0.5, 6, 4],
-    [[3.6, 4.5, 12.8], [8.5, 1.0, 12.9], 0.5, 6, 5]
-  ];
+  // 花串灯：沿广场环路串成星冠灯环
+  const ringPairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,0]];
+  const strings = ringPairs.map(function(pr, idx){
+    const a = poles[pr[0]], b = poles[pr[1]];
+    return [[a[0], 4.5, a[1]], [b[0], 4.5, b[1]], 0.5, 9 + (idx % 2), idx];
+  });
   for(const s of strings){
     const a = new THREE.Vector3(s[0][0], s[0][1], s[0][2]), b = new THREE.Vector3(s[1][0], s[1][1], s[1][2]);
     const ctrl = new THREE.Vector3((a.x+b.x)/2, (a.y+b.y)/2 + s[2]*2, (a.z+b.z)/2);
@@ -1291,10 +1378,14 @@ function buildArchAndLamps(){
 
 /* ----- 花车巡游 ----- */
 function buildParade(){
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-10.5, 0.9, 11.8), new THREE.Vector3(-4.5, 0.9, 12.5), new THREE.Vector3(2.0, 0.9, 12.7),
-    new THREE.Vector3(8.5, 0.9, 12.3), new THREE.Vector3(14.8, 0.9, 9.4)
-  ]);
+  // 南侧后花园闭合椭圆巡游大道（v2.1 布局）
+  const PO = { x: 0, z: 30.2, rx: 26, rz: 6 };
+  const pts = [];
+  for(let i = 0; i < 16; i++){
+    const a = i / 16 * Math.PI * 2;
+    pts.push(new THREE.Vector3(PO.x + Math.cos(a) * PO.rx, 0.9, PO.z + Math.sin(a) * PO.rz));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
   const g = new THREE.Group();
   const gold = stdMat(0xffcf85, { emissive: 0xffb84d, emissiveIntensity: 0.45, roughness: 0.5 });
   const hull = new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 14), gold); hull.scale.set(1.9, 0.72, 0.85); hull.position.y = 0.25; g.add(hull);

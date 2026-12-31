@@ -75,9 +75,10 @@ function buildNature(){
     stdMat(0xc98a3a, { roughness: 0.95, emissive: 0x6a4312, emissiveIntensity: 0.28, flatShading: true })
   ];
   const treeSpots = [
-    [-25, 7, 1.15], [-24, -3, 1.25], [-21, -7, 1.1], [2, -23, 1.3], [-3, -20, 1.15],
-    [8, -20, 1.25], [17, -16, 1.05], [24, -8, 1.2], [24, 17.2, 1.1], [17.6, 20.2, 1.0],
-    [-21, 13, 1.0], [-12, 17, 0.95], [19, 15, 0.95], [-29, 2, 1.1], [15, -21, 1.0]
+    [-25, 7.0, 1.15], [-24, -1.6, 1.25], [-21, -7, 1.1], [2, -23, 1.3], [-5.5, -21.5, 1.15],
+    [8, -20, 1.25], [17, -16, 1.05], [25.5, -9.5, 1.2], [24, 17.2, 1.1], [18.8, 21.5, 1.0],
+    [-27.5, 11.0, 1.0], [-10.2, 15.2, 0.95], [16.4, 18.6, 0.95], [-29, 2, 1.1], [15, -21, 1.0],
+    [-33, 22, 1.15], [30, 22, 1.1]
   ];
   treeSpots.forEach(function(s, i){
     const tree = makeTree(r, leafMats[i % leafMats.length], i % 2 === 0);
@@ -89,9 +90,9 @@ function buildNature(){
   // 灌木
   const bushMats = [stdMat(0x1d5a44, { roughness: 1, emissive: 0x0a2a1e, emissiveIntensity: 0.25 }), stdMat(0x2a6a50, { roughness: 1, emissive: 0x0c3022, emissiveIntensity: 0.25 })];
   const bushSpots = [
-    [-18.5, 10.5], [-19.2, 3.4], [-14.8, 2.0], [-13.0, 12.6], [-15.5, -3.2], [-5.8, -10.2],
-    [-5.2, -12.6], [-2.4, -12.4], [11.2, -11.6], [17.4, -11.8], [23.4, -6.2], [16.8, 7.0],
-    [16.9, 14.8], [-4.8, 15.0], [11.2, 15.8], [-17.2, 14.2], [24.6, 15.2], [-23.5, 17.2]
+    [-15.8, 19.6], [-22.8, 8.4], [-12.6, 5.4], [-5.2, -10.2], [-3.0, -10.6], [25.0, -3.0],
+    [16.4, 14.6], [-4.8, 15.0], [11.2, 15.8], [-22.4, 16.4], [24.6, 15.2],
+    [-19.6, -2.6], [36.5, 14.5]
   ];
   bushSpots.forEach(function(s, i){
     const grp = new THREE.Group();
@@ -108,13 +109,19 @@ function buildNature(){
     scene.add(grp);
   });
   // 花坛
-  makeFlowerBed(7.4, 17.8, 1.1, 11);
-  makeFlowerBed(-8.8, 15.4, 1.2, 22);
-  makeFlowerBed(15.9, 12.2, 1.15, 33);
-  makeFlowerBed(-11.4, 15.2, 1.0, 44);
-  // 长椅
-  makeBenchAt(1.6, 14.8, 0.2);
-  makeBenchAt(13.9, 9.6, -2.0);
+  makeFlowerBed(-4.8, -12.8, 1.1, 11);
+  makeFlowerBed(4.8, -12.8, 1.1, 22);
+  makeFlowerBed(-15.6, -0.8, 1.1, 33);
+  makeFlowerBed(15.4, 10.8, 1.1, 44);
+  makeFlowerBed(5.4, 15.5, 1.1, 55);
+  makeFlowerBed(18.8, 19.4, 1.1, 66);
+  // 长椅：广场环路四向对望 + 湖畔 + 西南外环
+  makeBenchAt(-6.53, 10.35, 2.478);
+  makeBenchAt(6.53, 10.35, -2.478);
+  makeBenchAt(-6.53, -6.35, 0.663);
+  makeBenchAt(6.53, -6.35, -0.663);
+  makeBenchAt(16.4, 9.2, 1.84);
+  makeBenchAt(-12.8, 18.6, 0.3);
 }
 
 /* ----- 动物：兔子、猫、池里的鸭子、白天的蝴蝶 ----- */
@@ -136,8 +143,8 @@ function buildFauna(){
     const tail = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), furWhite); tail.position.set(-0.3, 0.3, 0); g.add(tail);
     return g;
   }
-  const r1 = makeRabbit(furWhite); scene.add(r1); fa.rabbits.push({ grp: r1, cx: -1.7, cz: 8.9, rx: 1.3, rz: 0.9, sp: 0.32, ph: 0.4 });
-  const r2 = makeRabbit(furBrown); scene.add(r2); fa.rabbits.push({ grp: r2, cx: 1.9, cz: 8.8, rx: 1.5, rz: 1.0, sp: 0.27, ph: 2.6 });
+  const r1 = makeRabbit(furWhite); scene.add(r1); fa.rabbits.push({ grp: r1, cx: 18.2, cz: 12.0, rx: 1.4, rz: 0.9, sp: 0.32, ph: 0.4 });
+  const r2 = makeRabbit(furBrown); scene.add(r2); fa.rabbits.push({ grp: r2, cx: 17.0, cz: 16.2, rx: 1.2, rz: 0.8, sp: 0.27, ph: 2.6 });
 
   function makeCat(){
     const g = new THREE.Group();
@@ -158,7 +165,7 @@ function buildFauna(){
     g.userData.tails = tails;
     return g;
   }
-  const cat = makeCat(); scene.add(cat); fa.cats.push({ grp: cat, cx: -9.2, cz: 6.2, rx: 2.6, rz: 1.5, sp: 0.26, ph: 1.2 });
+  const cat = makeCat(); scene.add(cat); fa.cats.push({ grp: cat, cx: 20.5, cz: 15.0, rx: 2.4, rz: 1.5, sp: 0.26, ph: 1.2 });
 
   function makeDuck(){
     const g = new THREE.Group();
@@ -171,13 +178,13 @@ function buildFauna(){
     const tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), white); tail.rotation.z = Math.PI / 2 + 0.6; tail.position.set(-0.26, 0.13, 0); g.add(tail);
     return g;
   }
-  [{ r: 1.5, sp: 0.35, ph: 0 }, { r: 2.05, sp: -0.28, ph: 2.1 }, { r: 1.75, sp: 0.24, ph: 4.2 }].forEach(function(d){
+  [{ r: 2.55, sp: 0.35, ph: 0 }, { r: 3.05, sp: -0.28, ph: 2.1 }, { r: 2.8, sp: 0.24, ph: 4.2 }].forEach(function(d){
     const g = makeDuck(); scene.add(g);
-    fa.ducks.push({ grp: g, cx: POS.pool.x, cz: POS.pool.z, rx: d.r, ry: d.r * 0.9, sp: d.sp, ph: d.ph });
+    fa.ducks.push({ grp: g, cx: POS.pool.x, cz: POS.pool.z, rx: d.r, ry: d.r * 0.88, sp: d.sp, ph: d.ph });
   });
 
-  const bfCols = [0xffd98a, 0xff9ab5, 0x9fe8ff, 0xc3b0ff, 0xb8ffcf];
-  const bfSpots = [[7.4, 17.8], [7.4, 17.8], [-8.8, 15.4], [-8.8, 15.4], [15.9, 12.2], [15.9, 12.2]];
+  const bfCols = [0xffd98a, 0xff9ab5, 0x9fe8ff, 0xc3b0ff, 0xb8ffcf, 0xffb38a];
+  const bfSpots = [[-4.8, -12.8], [4.8, -12.8], [-15.6, -0.8], [15.4, 10.8], [5.4, 15.5], [18.8, 19.4]];
   bfSpots.forEach(function(s, i){
     const g = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color: bfCols[i % bfCols.length], side: THREE.DoubleSide, transparent: true, opacity: 0.95 });

@@ -152,9 +152,9 @@ scene.add(hemi, amb, moonLight, sunLight);
 // 只把点位灯放进 dimLights（半球/环境/月光由 refreshEnv 直接设强度）
 const dimLights = [];
 [hemi, amb, moonLight].forEach(l => l.userData.base = l.intensity);''', "lights block")
-# 新增点位灯（钟楼/过山车/剧场/观景灯）
+# 新增点位灯（中央许愿池雕塑 / 钟楼广场 / 甜品车 / 许愿湖）
 s0_4 = must_replace(s0_4, "addPoint(0x7fe0ff, 14, 12, 8.5, 2.2, 10.5);     // 许愿池",
-                    "addPoint(0x7fe0ff, 14, 12, 8.5, 2.2, 10.5);     // 许愿池\naddPoint(0xffc47a, 22, 24, 2.5, 9.0, -10.0);    // 钟楼广场\naddPoint(0xff9ab5, 20, 22, -12.2, 3.0, 2.4);    // 甜品车\naddPoint(0x8fd8ff, 20, 26, 26.0, 4.0, 4.0);     // 许愿湖", "extra points")
+                    "addPoint(0x7fe0ff, 18, 16, 0, 5.2, 2.0);       // 中央许愿池·星冠缪斯\naddPoint(0xffc47a, 22, 24, 0, 9.0, -13.0);     // 钟楼广场\naddPoint(0xff9ab5, 20, 22, -16.4, 3.0, 5.4);   // 甜品车\naddPoint(0x8fd8ff, 20, 26, 28.0, 4.5, 6.0);    // 许愿湖", "extra points")
 
 # ---------------------------------------------------------------- patch s7
 sky_new = r'''/* ----- 天空 / 太阳 / 月亮 / 星星（颜色随时间变化，见 SKY_KEYS / refreshEnv） ----- */
@@ -221,15 +221,6 @@ i_sky_next = s7.index("/* ----- 远景城市剪影 ----- */")
 s7 = s7[:i_sky] + sky_new + s7[i_sky_next:]
 
 s7 = must_replace(s7,
-    "  const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), stdMat(0x0b1829, { roughness: 1 }));",
-    "  const groundMat = stdMat(0x0b1829, { roughness: 1 }); structures.groundMat = groundMat;\n  const ground = new THREE.Mesh(new THREE.CircleGeometry(130, 64), groundMat);", "groundMat")
-s7 = must_replace(s7,
-    "  const plaza = new THREE.Mesh(new THREE.CircleGeometry(9.2, 48), stdMat(0x14203c, { roughness: 1 }));",
-    "  const plazaMat = stdMat(0x14203c, { roughness: 1 }); structures.plazaMat = plazaMat;\n  const plaza = new THREE.Mesh(new THREE.CircleGeometry(11.5, 48), plazaMat);", "plazaMat")
-s7 = must_replace(s7,
-    "  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, 0.95, 8, false), stdMat(0x2e2b4c, { emissive: 0x241a36, emissiveIntensity: 0.55, roughness: 0.95 }));",
-    "  const pathMat = stdMat(0x2e2b4c, { emissive: 0x241a36, emissiveIntensity: 0.55, roughness: 0.95 }); structures.pathMat = pathMat;\n  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, 0.95, 8, false), pathMat);", "pathMat")
-s7 = must_replace(s7,
     "  const mat = stdMat(0x151c42, { roughness: 1 });",
     "  const mat = stdMat(0x151c42, { roughness: 1 }); structures.skylineMat = mat;", "skylineMat")
 s7 = must_replace(s7,
@@ -242,10 +233,8 @@ s7 = must_replace(s7,
 s7 = must_replace(s7,
     "  const N = 220, p = new Float32Array(N*3);\n  for(let i=0;i<N;i++){ p[i*3] = -56 + r()*112; p[i*3+1] = 1 + r()*8; p[i*3+2] = -31 - r()*20; }",
     "  const N = 420, p = new Float32Array(N*3);\n  for(let i=0;i<N;i++){ p[i*3] = -98 + r()*196; p[i*3+1] = 1.2 + r()*11; p[i*3+2] = -50 - r()*30; }", "skyline windows")
-# 萤火虫分布更广
-s7 = must_replace(s7, "    const a = r()*Math.PI*2, d = 6 + r()*30;", "    const a = r()*Math.PI*2, d = 7 + r()*46;", "fireflies")
-# 小灯初始位置（鬼屋新门廊前）
-s7 = must_replace(s7, "const ghostBase = { x:14.4, y:1.35, z:0.2 };", "const ghostBase = { x:14.8, y:1.5, z:1.2 };", "ghostBase")
+# 小灯初始位置（鬼屋新门廊前，v2.1 布局）
+s7 = must_replace(s7, "const ghostBase = { x:14.4, y:1.35, z:0.2 };", "const ghostBase = { x:15.2, y:1.5, z:1.2 };", "ghostBase")
 # 旧鬼屋模型不建，只保留函数定义
 A10 = "/* ============================================================\n   10. 装配场景"
 A11 = "/* ============================================================\n   11. 音效"

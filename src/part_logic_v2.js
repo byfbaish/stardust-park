@@ -2,25 +2,9 @@
    V2 逻辑：行走图扩展 / 新设施 / 鬼屋第一人称关卡 / 新演出 / 渲染更新
 ============================================================ */
 
-/* ---------- 1. 行走路径图扩展 ---------- */
-Object.assign(WALK_NODES, {
-  sweet:   { x: -11.6, z: 3.6 },
-  jW:      { x: -18.5, z: -2.0 },
-  coaster: { x: -26.4, z: -4.2 },
-  theater: { x: -9.76, z: -12.32 },
-  mono:    { x: -23.8, z: 12.4 },
-  lakeW:   { x: 15.0,  z: 5.2 },
-  lake:    { x: 18.4,  z: 8.0 }
-});
-['sweet', 'jW', 'coaster', 'theater', 'mono', 'lakeW', 'lake'].forEach(function(k){ if(!WALK_ADJ[k]) WALK_ADJ[k] = []; });
-[
-  ['j2', 'sweet'], ['jW', 'theater'], ['ticket', 'mono'],
-  ['coaster', 'jW'], ['jW', 'ferris'],
-  ['ghost', 'lakeW'], ['lakeW', 'j4'], ['lakeW', 'lake']
-].forEach(function(e){
-  WALK_EDGES.push(e);
-  WALK_ADJ[e[0]].push(e[1]); WALK_ADJ[e[1]].push(e[0]);
-});
+/* ---------- 1. 行走路径图扩展 ----------
+   v2.1 布局：行走节点与边已统一在 part_actors.js（围绕中央许愿池的环路 + 放射道 + 西南外环）。
+   过山车 / 剧场 / 甜品车 / 许愿湖 / 高架车站的节点都已写入基础图，无需再追加。 */
 
 /* ---------- 2. 新站点与拾取体 ---------- */
 const ANCH_V2 = {
@@ -52,25 +36,28 @@ v2AddStation('theater', { name: '星光剧场', npc: '星导', node: 'theater',
 v2AddStation('lake', { name: '许愿湖', npc: '阿锦', node: 'lake',
   anchor: ANCH_V2.lake,
   pick: makePickMesh({ cyl: [8.6, 3.2] }, [V2.lake.x, 1.4, V2.lake.z], 'lake'),
-  ring: [18.4, 0.05, 8.0],
+  ring: [18.3, 0.05, 7.8],
   mystery: '湖心喷泉底下，压着一枚刻着“明年”的硬币' });
 v2AddStation('train', { name: '星环列车', npc: '铛铛', node: 'mono',
   anchor: ANCH_V2.train,
   pick: makePickMesh({ box: [8.5, 12.5, 8.5] }, [ANCH_V2.train.x, 7.0, ANCH_V2.train.z], 'train'),
-  ring: [-23.8, 0.05, 12.4],
+  ring: [-24.8, 0.05, 11.0],
   mystery: '高架列车绕到第三圈时，能看见围墙外有一片不在地图上的湖' });
+const sweetPick = makePickMesh({ box: [5.0, 4.4, 4.6] }, [V2.sweet.x, 2.0, V2.sweet.z], 'sweet');
+sweetPick.rotation.y = (V2.sweet.ry !== undefined ? V2.sweet.ry : -0.4);
 v2AddStation('sweet', { name: '云朵甜品车', npc: '糖霜', node: 'sweet',
   anchor: ANCH_V2.sweet,
-  pick: makePickMesh({ box: [5.0, 4.4, 4.6] }, [V2.sweet.x, 2.0, V2.sweet.z], 'sweet'),
-  ring: [-11.6, 0.05, 3.6],
+  pick: sweetPick,
+  ring: [-16.4, 0.05, 2.4],
   mystery: '甜品车的棉花糖机里，藏着一小团会打呼噜的云' });
-// 鬼屋：放大拾取体 / 更新气泡锚点
+// 鬼屋：放大拾取体 / 更新气泡锚点（覆盖前院与栅栏）
 STATIONS.ghost.anchor.set(V2.ghost.x, 13.4, V2.ghost.z + 2.0);
 STATIONS.ghost.pick.scale.set(1.7, 1.5, 2.2);
-STATIONS.ghost.pick.position.set(V2.ghost.x, 4.8, V2.ghost.z + 1.7);
+STATIONS.ghost.pick.position.set(V2.ghost.x, 4.8, V2.ghost.z + 2.2);
 STATIONS.ghost.npc = '小灯';
 STATIONS.ghost.mystery = '小灯说它其实不怕黑，只是怕一个人';
-STATIONS.ferris.anchor.set(-8.5, 16.8, -7.0);
+STATIONS.ferris.anchor.set(POS.ferris.x, 16.8, POS.ferris.z + 1.0);
+STATIONS.popcorn.pick.rotation.y = POS.popcorn.ry || 0;
 
 /* ---------- 3. 通用乘坐（过山车 / 小列车） ---------- */
 function seatActor(actor, parentObj, seatY, faceYaw){

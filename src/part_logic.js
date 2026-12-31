@@ -4,13 +4,13 @@
 const bubbleBox = $('#bubbleBox');
 let bubble = null, bubbleSeq = 0;
 const ANCH = {
-  ticket:   new THREE.Vector3(-15.0, 4.85, 7.7),
-  ferris:   new THREE.Vector3(-8.5, 16.6, -6.0),
-  carousel: new THREE.Vector3(0.5, 8.5, 0.5),
-  popcorn:  new THREE.Vector3(9.0, 4.4, 3.9),
-  ghost:    new THREE.Vector3(14.0, 8.3, -1.8),
-  wish:     new THREE.Vector3(8.5, 2.9, 10.5),
-  park:     new THREE.Vector3(0, 8.4, 10.6)
+  ticket:   new THREE.Vector3(-7.2, 4.85, 18.6),
+  ferris:   new THREE.Vector3(-13.4, 16.6, -8.2),
+  carousel: new THREE.Vector3(-17.5, 8.5, 12.5),
+  popcorn:  new THREE.Vector3(14.6, 4.6, 6.2),
+  ghost:    new THREE.Vector3(15.5, 13.4, -6.5),
+  wish:     new THREE.Vector3(0, 8.6, 2),
+  park:     new THREE.Vector3(0, 8.4, 15.0)
 };
 function fixName(s, actor){
   const a = actor || currentActor || museActor;
@@ -59,28 +59,28 @@ function makePickMesh(geoParams, pos, sid){
 const STATIONS = {
   ticket: { id:'ticket', name:'售票亭', npc:'票根先生', node:'ticket',
     anchor: ANCH.ticket,
-    pick: makePickMesh({ box:[4.8, 4.8, 4.0] }, [-15, 2.4, 7.0], 'ticket'),
-    ring: [-12.4, 0.05, 9.6] },
+    pick: makePickMesh({ box:[4.8, 4.8, 4.0] }, [-7.2, 2.4, 17.9], 'ticket'),
+    ring: [-7.2, 0.05, 20.2] },
   ferris: { id:'ferris', name:'摩天轮', npc:'阿轮', node:'ferris',
     anchor: ANCH.ferris,
-    pick: makePickMesh({ box:[14.6, 15.4, 3.2] }, [-8.5, 8.2, -6.6], 'ferris'),
-    ring: [-5.6, 0.05, -1.2] },
+    pick: makePickMesh({ box:[13.8, 15.4, 1.6] }, [-13.4, 8.2, -8.9], 'ferris'),
+    ring: [-13.4, 0.05, -5.6] },
   carousel: { id:'carousel', name:'旋转木马', npc:'踏雪', node:'carousel',
     anchor: ANCH.carousel,
-    pick: makePickMesh({ cyl:[5.1, 6.2] }, [0.5, 3.4, 0.5], 'carousel'),
-    ring: [0.5, 0.05, 5.8] },
+    pick: makePickMesh({ cyl:[5.1, 6.2] }, [-17.5, 3.4, 12.5], 'carousel'),
+    ring: [-11.84, 0.05, 9.10] },
   popcorn: { id:'popcorn', name:'爆米花摊', npc:'砰先生', node:'popcorn',
     anchor: ANCH.popcorn,
-    pick: makePickMesh({ box:[4.4, 3.6, 3.4] }, [9.6, 1.9, 3.9], 'popcorn'),
-    ring: [9.4, 0.05, 6.3] },
+    pick: makePickMesh({ box:[4.8, 3.6, 3.8] }, [14.6, 1.9, 6.2], 'popcorn'),
+    ring: [16.9, 0.05, 4.0] },
   ghost: { id:'ghost', name:'鬼屋', npc:'小灯', node:'ghost',
     anchor: ANCH.ghost,
-    pick: makePickMesh({ box:[6.6, 7.6, 5.0] }, [14, 3.4, -3.0], 'ghost'),
-    ring: [12.0, 0.05, 4.4] },
+    pick: makePickMesh({ box:[6.6, 7.6, 5.0] }, [15.5, 4.8, -6.3], 'ghost'),
+    ring: [15.2, 0.05, 1.8] },
   wish: { id:'wish', name:'许愿池', npc:'许愿池', node:'wish',
     anchor: ANCH.wish,
-    pick: makePickMesh({ cyl:[3.5, 2.4] }, [8.5, 1.0, 10.5], 'wish'),
-    ring: [5.2, 0.05, 13.6] }
+    pick: makePickMesh({ cyl:[4.8, 7.6] }, [0, 3.8, 2], 'wish'),
+    ring: [0, 0.05, 8] }
 };
 STATIONS.ticket.mystery = '售票亭后面那扇门今天虚掩着';
 STATIONS.ferris.mystery = '摩天轮最高点，能看见园外有一盏不属于这里的灯';
@@ -1175,8 +1175,8 @@ function resolveInitialAvatarCfg(slot){
   }
 }
 
-museActor = createActor('muse', { x: -0.9, z: 13.5 }, '#ffd98a');
-visitorActor = createActor('visitor', { x: -3.5, z: 14.2 }, '#ffb347');
+museActor = createActor('muse', { x: -0.8, z: 15.6 }, '#ffd98a');
+visitorActor = createActor('visitor', { x: 0.8, z: 15.6 }, '#ffb347');
 museActor.yaw = -1.32; visitorActor.yaw = -1.78;   // 开园时面向镜头，能看清脸
 actors.muse = museActor; actors.visitor = visitorActor; currentActor = museActor;
 

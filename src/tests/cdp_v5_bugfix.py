@@ -36,16 +36,60 @@ errors = []
 CHECKS_JS = r"""
 (() => {
   const ds = window.__ds, out = {};
+  function why(x, z, pad){
+    const V2 = ds.V2;
+    if((x / 56) ** 2 + ((z + 2) / 46) ** 2 > 1.0) return 'fence';
+    if(Math.hypot(x, z - 2) < 11.9 + pad) return 'plaza';
+    if((x - 28) ** 2 / (8.7 + pad) ** 2 + (z - 6) ** 2 / (8.2 + pad) ** 2 <= 1) return 'lake';
+    if(x > -45.8 - pad && x < -24.2 + pad && z > -19.6 - pad && z < -4.4 + pad) return 'coaster';
+    if(x > 8.8 - pad && x < 23.5 + pad && z > -13.4 - pad && z < 0.2 + pad) return 'ghost';
+    if(Math.abs(x - V2.tower.x) < 3.1 + pad && Math.abs(z - V2.tower.z) < 3.1 + pad) return 'tower';
+    if(ds.v2InTheaterFoot(x, z, pad)) return 'theater';
+    if(Math.abs(x + 13.4) < 3.7 + pad && Math.abs(z + 9.2) < 2.1 + pad) return 'ferris';
+    if(Math.hypot(x + 17.5, z - 12.5) < 5.6 + pad) return 'carousel';
+    if(Math.abs(x + 7.2) < 2.4 + pad && z > 15.7 - pad && z < 19.1 + pad) return 'ticket';
+    { const dx = x - 14.6, dz = z - 6.2, c = Math.cos(2.356), s = Math.sin(2.356);
+      if(Math.abs(dx * c - dz * s) < 2.2 + pad && Math.abs(dx * s + dz * c) < 1.6 + pad) return 'popcorn'; }
+    { const S = V2.sweet, dx = x - S.x, dz = z - S.z, c = Math.cos(S.ry), s = Math.sin(S.ry);
+      if(Math.abs(dx * c - dz * s) < 2.4 + pad && Math.abs(dx * s + dz * c) < 1.7 + pad) return 'sweet'; }
+    if(Math.hypot(Math.abs(x) - 2.84, z - 17.6) < 0.7 + pad) return 'arch';
+    if(Math.abs(Math.sqrt((x / 39) ** 2 + ((z + 2) / 31) ** 2) - 1) < 0.032 + pad / 31) return 'mono-track';
+    for(let i = 0; i < 22; i++){
+      const a = i / 22 * Math.PI * 2 + 0.07;
+      if(Math.hypot(x - Math.cos(a) * 39, z - (-2 + Math.sin(a) * 31)) < 0.95 + pad) return 'mono-pillar' + i;
+    }
+    if(x > -34.4 - pad && x < -26.6 + pad && z > 14.6 - pad && z < 20.0 + pad) return 'mono-station';
+    if(Math.hypot(x + 25.5, z - 13.3) < 1.9 + pad) return 'mono-stairs';
+    for(let i = 0; i < ds.structures.pathSegs.length; i++){
+      const s = ds.structures.pathSegs[i];
+      const vx = s[2] - s[0], vz = s[3] - s[1], wx = x - s[0], wz = z - s[1], L2 = vx * vx + vz * vz;
+      let t = L2 ? (wx * vx + wz * vz) / L2 : 0; t = Math.max(0, Math.min(1, t));
+      if(Math.hypot(x - (s[0] + vx * t), z - (s[1] + vz * t)) < 1.35 + pad) return 'path';
+    }
+    { const P = V2.paradeOval, S = 24;
+      for(let i = 0; i < S; i++){
+        const a1 = i / S * Math.PI * 2, a2 = (i + 1) / S * Math.PI * 2;
+        const ax = P.x + Math.cos(a1) * P.rx, az = P.z + Math.sin(a1) * P.rz, bx = P.x + Math.cos(a2) * P.rx, bz = P.z + Math.sin(a2) * P.rz;
+        const vx = bx - ax, vz = bz - az, wx = x - ax, wz = z - az, L2 = vx * vx + vz * vz;
+        let t = L2 ? (wx * vx + wz * vz) / L2 : 0; t = Math.max(0, Math.min(1, t));
+        if(Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < 1.7 + pad) return 'parade';
+      }
+    }
+    return '';
+  }
   const blocked = [];
-  const TREE = [[-25,7],[-24,-3],[-21,-7],[2,-23],[-3,-20],[8,-20],[17,-16],[24,-8],[24,17.2],[17.6,20.2],[-21,13],[-12,17],[19,15],[-29,2],[15,-21]];
-  TREE.forEach(p => { if(ds.v2Blocked(p[0], p[1], 0.3)) blocked.push('tree ' + p); });
-  const BUSH = [[-18.5,10.5],[-19.2,3.4],[-14.8,2.0],[-13.0,12.6],[-15.5,-3.2],[-5.8,-10.2],[-5.2,-12.6],[-2.4,-12.4],[11.2,-11.6],[17.4,-11.8],[23.4,-6.2],[16.8,7.0],[16.9,14.8],[-4.8,15.0],[11.2,15.8],[-17.2,14.2],[24.6,15.2],[-23.5,17.2]];
-  BUSH.forEach(p => { if(ds.v2Blocked(p[0], p[1], 0.55)) blocked.push('bush ' + p); if(ds.v2InTheaterFoot(p[0], p[1], 0.3)) blocked.push('bush-in-theater ' + p); });
-  const BED = [[7.4,17.8],[-8.8,15.4],[15.9,12.2],[-11.4,15.2]];
-  BED.forEach(p => { if(ds.v2Blocked(p[0], p[1], 1.0)) blocked.push('bed ' + p); });
-  const LAMP = [[-15,25],[-31,10],[-21,5.5],[7.6,-9.6],[21.6,-1.6],[17.5,9.5],[34,20],[-4,-24],[-25,-22],[19,-16],[-36,18],[6,24]];
-  LAMP.forEach(p => { if(ds.v2Blocked(p[0], p[1], 0.35)) blocked.push('lamp ' + p); });
+  const flag = (tag, p, pad, state) => { if(ds.v2Blocked(p[0], p[1], pad)) blocked.push(tag + ' ' + p + ' @' + state + ' ' + why(p[0], p[1], pad)); };
+  const TREE = [[-25,7.0],[-24,-1.6],[-21,-7],[2,-23],[-5.5,-21.5],[8,-20],[17,-16],[25.5,-9.5],[24,17.2],[18.8,21.5],[-27.5,11.0],[-10.2,15.2],[16.4,18.6],[-29,2],[15,-21],[-33,22],[30,22]];
+  TREE.forEach(p => flag('tree', p, 0.3, 't'));
+  const BUSH = [[-15.8,19.6],[-22.8,8.4],[-12.6,5.4],[-5.2,-10.2],[-3.0,-10.6],[25.0,-3.0],[16.4,14.6],[-4.8,15.0],[11.2,15.8],[-22.4,16.4],[24.6,15.2],[-19.6,-2.6],[36.5,14.5]];
+  BUSH.forEach(p => { flag('bush', p, 0.55, 'b'); if(ds.v2InTheaterFoot(p[0], p[1], 0.3)) blocked.push('bush-in-theater ' + p); });
+  const BED = [[-4.8,-12.8],[4.8,-12.8],[-15.6,-0.8],[15.4,10.8],[5.4,15.5],[18.8,19.4]];
+  BED.forEach(p => flag('bed', p, 1.0, 'd'));
+  const LAMP = [[-30,13.5],[-32.5,11.8],[-21,5.5],[7.6,-9.6],[26,-6.5],[20.0,10.4],[34,20],[-4,-24],[-29,-25.5],[20.8,-17.2],[-36,18],[6,21.4],[-10.0,11.0],[-19.2,19.2],[-17.6,-7.6]];
+  LAMP.forEach(p => flag('lamp', p, 0.35, 'l'));
   TREE.forEach(p => { if(ds.v2InTheaterFoot(p[0], p[1], 0.2)) blocked.push('tree-in-theater ' + p); });
+  const POLE = [[9.12,9.65],[5.03,12.78],[-5.03,12.78],[-9.12,9.65],[-11.72,-0.07],[-8.70,-6.11],[8.84,-5.96]];
+  POLE.forEach(p => { const r = why(p[0], p[1], 0.15); if(r && r !== 'plaza') blocked.push('pole ' + p + ' @' + r); });
   out.blocked = blocked;
 
   // 站点节点不在设施实体 / 轨道立柱 / 道具里
@@ -67,14 +111,14 @@ CHECKS_JS = r"""
     if(((n.x - L.x) / (L.rx + 0.4)) ** 2 + ((n.z - L.z) / (L.rz + 0.4)) ** 2 < 1) badNodes.push(k + ' in lake');
     // 甜品车
     const S = ds.V2.sweet;
-    if(inRot(n.x, n.z, S.x, S.z, -0.4, 2.1, 1.3)) badNodes.push(k + ' in sweet cart');
-    // 时钟塔 / 旋转木马 / 售票亭 / 爆米花 / 拱门 / 摩天轮
-    if(Math.abs(n.x - 2.5) < 2.4 && Math.abs(n.z + 14) < 2.4) badNodes.push(k + ' in clock tower');
-    if(Math.hypot(n.x - 0.5, n.z - 0.5) < 4.0) badNodes.push(k + ' in carousel');
-    if(n.x > -17.3 && n.x < -12.7 && n.z > 5.3 && n.z < 8.7) badNodes.push(k + ' in ticket booth');
-    if(n.x > 7.6 && n.x < 11.4 && n.z > 2.3 && n.z < 4.6) badNodes.push(k + ' in popcorn');
-    if(inRot(n.x, n.z, 10.2, 13.8, -0.32, 3.0, 0.8)) badNodes.push(k + ' in arch');
-    if(n.x > -12.4 && n.x < -4.6 && n.z > -10.5 && n.z < -3.5) badNodes.push(k + ' under ferris wheel');
+    if(inRot(n.x, n.z, S.x, S.z, S.ry, 2.5, 1.8)) badNodes.push(k + ' in sweet cart');
+    // 钟楼 / 旋转木马 / 售票亭 / 爆米花 / 拱门 / 摩天轮（v2.1 布局）
+    if(Math.abs(n.x - ds.V2.tower.x) < 3.0 && Math.abs(n.z - ds.V2.tower.z) < 3.0) badNodes.push(k + ' in clock tower');
+    if(Math.hypot(n.x + 17.5, n.z - 12.5) < 5.4) badNodes.push(k + ' in carousel');
+    if(n.x > -9.9 && n.x < -4.5 && n.z > 15.5 && n.z < 19.3) badNodes.push(k + ' in ticket booth');
+    if(inRot(n.x, n.z, 14.6, 6.2, 2.356, 2.6, 2.0)) badNodes.push(k + ' in popcorn');
+    if(Math.hypot(Math.abs(n.x) - 2.84, n.z - 17.6) < 1.3) badNodes.push(k + ' hits arch pillar');
+    if(Math.abs(n.x + 13.4) < 3.9 && Math.abs(n.z + 9.2) < 2.3) badNodes.push(k + ' under ferris wheel');
     // 高架立柱
     for(let i = 0; i < 22; i++){
       const a = i / 22 * Math.PI * 2 + 0.07;
@@ -85,6 +129,46 @@ CHECKS_JS = r"""
     if(Math.hypot(n.x + 25.5, n.z - 13.3) < 1.5) badNodes.push(k + ' on station stairs');
   }
   out.badNodes = badNodes;
+
+  // 行走边采样：不得穿过许愿池水面/设施实体/湖面
+  const edgeBad = [];
+  ds.WALK_EDGES.forEach(function(e){
+    const A = nodes[e[0]], B = nodes[e[1]];
+    if(!A || !B){ edgeBad.push(e.join('->') + ' missing node'); return; }
+    for(let k = 0; k <= 16; k++){
+      const t = k / 16, x = A.x + (B.x - A.x) * t, z = A.z + (B.z - A.z) * t;
+      let why = '';
+      if(Math.hypot(x, z - 2) < 4.45) why = 'fountain basin';
+      if(x > 9.0 && x < 21.2 && z > -13.2 && z < -0.4) why = 'ghost manor';
+      const L = ds.V2.lake;
+      if(((x - L.x) / (L.rx + 0.2)) ** 2 + ((z - L.z) / (L.rz + 0.2)) ** 2 < 1) why = 'lake';
+      if(inRot(x, z, ds.V2.theater.x, ds.V2.theater.z, ryT, 6.5, 6.4)) why = 'theater';
+      if(Math.abs(x - ds.V2.tower.x) < 2.9 && Math.abs(z - ds.V2.tower.z) < 2.9) why = 'tower';
+      if(Math.hypot(x + 17.5, z - 12.5) < 5.4) why = 'carousel';
+      if(inRot(x, z, ds.V2.sweet.x, ds.V2.sweet.z, ds.V2.sweet.ry, 2.5, 1.8)) why = 'sweet';
+      if(inRot(x, z, 14.6, 6.2, 2.356, 2.6, 2.0)) why = 'popcorn';
+      if(Math.abs(x + 13.4) < 3.8 && Math.abs(z + 9.2) < 2.2) why = 'ferris base';
+      if(x > -45.8 && x < -24.2 && z > -19.6 && z < -4.4) why = 'coaster';
+      if(why){ edgeBad.push(e.join('->') + ' @' + (k / 16).toFixed(2) + ' ' + why); break; }
+    }
+  });
+  out.edgeBad = edgeBad;
+  // 每个站点 node 必须存在且与 ring 坐标一致，且从 home 可达
+  const stationBad = [];
+  for(const k in ds.STATIONS){
+    const st = ds.STATIONS[k]; const n = nodes[st.node];
+    if(!n){ stationBad.push(k + ' missing node ' + st.node); continue; }
+    if(Math.hypot(n.x - st.ring[0], n.z - st.ring[2]) > 0.05) stationBad.push(k + ' ring!=node');
+  }
+  out.stationBad = stationBad;
+  out.connected = (function(){
+    const adj = {};
+    for(const k in nodes) adj[k] = [];
+    ds.WALK_EDGES.forEach(e => { adj[e[0]].push(e[1]); adj[e[1]].push(e[0]); });
+    const seen = { home: 1 }, q = ['home'];
+    while(q.length){ const c = q.shift(); for(const nb of adj[c] || []) if(!seen[nb]){ seen[nb] = 1; q.push(nb); } }
+    return Object.keys(nodes).filter(k => !seen[k]);
+  })();
 
   // 单轨楼梯落点与换乘节点距离 & 轨道高度
   out.theater = ds.V2.theater;
@@ -142,12 +226,16 @@ try:
         print("station positions:", ev("JSON.stringify(Object.keys(window.__ds.STATIONS).map(k => [k, window.__ds.STATIONS[k].ring, window.__ds.STATIONS[k].pick ? window.__ds.STATIONS[k].pick.position.toArray().map(v => +v.toFixed(2)) : null]))"))
         print("theater pick rot:", ev("window.__ds.STATIONS.theater.pick.rotation.y.toFixed(3) + ' ' + window.__ds.STATIONS.ghost.pick.position.toArray().map(v=>v.toFixed(2))"))
 
-        # ---- 截图：白天 / 剧场新址 / 鬼屋外观 / 单轨车站
+        # ---- 截图：白天全景 / 中央许愿池雕塑 / 南门轴线 / 俯视布局 / 剧场 / 鬼屋 / 湖 / 甜品车 / 车站
         ev("window.StardustPark.setClock(600)", ap=False); time.sleep(0.8)
-        ev("window.StardustPark.setView({az:0.55, pol:1.05, rad:88, tx:0, ty:4, tz:0})", ap=False); time.sleep(1.0); shotp("v5_overview_day.png")
+        ev("window.StardustPark.setView({az:0.35, pol:1.02, rad:112, tx:0, ty:4, tz:2})", ap=False); time.sleep(1.0); shotp("v5_overview_day.png")
+        ev("window.StardustPark.setView({az:0.35, pol:1.30, rad:22, tx:0, ty:4.8, tz:2})", ap=False); time.sleep(1.2); shotp("v5_fountain.png")
+        ev("window.StardustPark.setView({az:0.0, pol:1.28, rad:34, tx:0, ty:4, tz:12})", ap=False); time.sleep(1.0); shotp("v5_south_axis.png")
+        ev("window.StardustPark.setView({az:0.0, pol:0.12, rad:118, tx:0, ty:0, tz:2})", ap=False); time.sleep(1.0); shotp("v5_layout_top.png")
         ev("window.StardustPark.setView({az:-0.35, pol:1.08, rad:38, tx:-15, ty:3.5, tz:-18.5})", ap=False); time.sleep(1.2); shotp("v5_theater_new.png")
-        ev("window.StardustPark.setView({az:-1.2, pol:1.15, rad:34, tx:-16, ty:3.5, tz:-18})", ap=False); time.sleep(1.0); shotp("v5_theater_front.png")
-        ev("window.StardustPark.setView({az:0.5, pol:1.12, rad:42, tx:14, ty:4.5, tz:-3})", ap=False); time.sleep(1.0); shotp("v5_ghost_manor.png")
+        ev("window.StardustPark.setView({az:0.5, pol:1.12, rad:42, tx:15.5, ty:4.5, tz:-5})", ap=False); time.sleep(1.0); shotp("v5_ghost_manor.png")
+        ev("window.StardustPark.setView({az:-0.9, pol:1.12, rad:36, tx:16, ty:4.5, tz:6})", ap=False); time.sleep(1.0); shotp("v5_east_lake.png")
+        ev("window.StardustPark.setView({az:1.2, pol:1.12, rad:34, tx:-16.4, ty:3.5, tz:3})", ap=False); time.sleep(1.0); shotp("v5_sweet_west.png")
         ev("window.StardustPark.setView({az:0.2, pol:1.08, rad:44, tx:-28, ty:6, tz:15})", ap=False); time.sleep(1.0); shotp("v5_train_station.png")
 
         # ---- 鬼屋自动通关（房间驱动状态机）
