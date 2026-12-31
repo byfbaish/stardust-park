@@ -7,14 +7,14 @@ Object.assign(WALK_NODES, {
   sweet:   { x: -11.6, z: 3.6 },
   jW:      { x: -18.5, z: -2.0 },
   coaster: { x: -26.4, z: -4.2 },
-  theater: { x: -14.2, z: 11.1 },
-  mono:    { x: -25.5, z: 13.8 },
+  theater: { x: -9.76, z: -12.32 },
+  mono:    { x: -23.8, z: 12.4 },
   lakeW:   { x: 15.0,  z: 5.2 },
-  lake:    { x: 19.4,  z: 6.5 }
+  lake:    { x: 18.4,  z: 8.0 }
 });
 ['sweet', 'jW', 'coaster', 'theater', 'mono', 'lakeW', 'lake'].forEach(function(k){ if(!WALK_ADJ[k]) WALK_ADJ[k] = []; });
 [
-  ['j2', 'sweet'], ['ticket', 'theater'], ['theater', 'mono'],
+  ['j2', 'sweet'], ['jW', 'theater'], ['ticket', 'mono'],
   ['coaster', 'jW'], ['jW', 'ferris'],
   ['ghost', 'lakeW'], ['lakeW', 'j4'], ['lakeW', 'lake']
 ].forEach(function(e){
@@ -40,22 +40,24 @@ function v2AddStation(id, def){
 v2AddStation('coaster', { name: '星环过山车', npc: '风铃', node: 'coaster',
   anchor: ANCH_V2.coaster,
   pick: makePickMesh({ box: [23, 17, 21] }, [V2.coaster.x, 8.5, V2.coaster.z], 'coaster'),
-  ring: [-26.4, 0.05, -3.2],
+  ring: [-26.4, 0.05, -4.2],
   mystery: '过山车最高点的风里，夹着一声很远的钟响' });
+const theaterPick = makePickMesh({ box: [12.8, 8.0, 13.2] }, [V2.theater.x + 1.46 * Math.sin(Math.atan2(0 - V2.theater.x, 2 - V2.theater.z)), 3.9, V2.theater.z + 1.46 * Math.cos(Math.atan2(0 - V2.theater.x, 2 - V2.theater.z))], 'theater');
+theaterPick.rotation.y = Math.atan2(0 - V2.theater.x, 2 - V2.theater.z);
 v2AddStation('theater', { name: '星光剧场', npc: '星导', node: 'theater',
   anchor: ANCH_V2.theater,
-  pick: makePickMesh({ box: [14.5, 8.5, 12] }, [V2.theater.x, 4.0, V2.theater.z], 'theater'),
-  ring: [-14.2, 0.05, 11.1],
+  pick: theaterPick,
+  ring: [-9.76, 0.05, -12.32],
   mystery: '剧场后台的门上，用粉笔写着明天的节目单' });
 v2AddStation('lake', { name: '许愿湖', npc: '阿锦', node: 'lake',
   anchor: ANCH_V2.lake,
   pick: makePickMesh({ cyl: [8.6, 3.2] }, [V2.lake.x, 1.4, V2.lake.z], 'lake'),
-  ring: [19.4, 0.05, 6.5],
+  ring: [18.4, 0.05, 8.0],
   mystery: '湖心喷泉底下，压着一枚刻着“明年”的硬币' });
 v2AddStation('train', { name: '星环列车', npc: '铛铛', node: 'mono',
   anchor: ANCH_V2.train,
   pick: makePickMesh({ box: [8.5, 12.5, 8.5] }, [ANCH_V2.train.x, 7.0, ANCH_V2.train.z], 'train'),
-  ring: [-25.5, 0.05, 13.0],
+  ring: [-23.8, 0.05, 12.4],
   mystery: '高架列车绕到第三圈时，能看见围墙外有一片不在地图上的湖' });
 v2AddStation('sweet', { name: '云朵甜品车', npc: '糖霜', node: 'sweet',
   anchor: ANCH_V2.sweet,
@@ -64,8 +66,8 @@ v2AddStation('sweet', { name: '云朵甜品车', npc: '糖霜', node: 'sweet',
   mystery: '甜品车的棉花糖机里，藏着一小团会打呼噜的云' });
 // 鬼屋：放大拾取体 / 更新气泡锚点
 STATIONS.ghost.anchor.set(V2.ghost.x, 13.4, V2.ghost.z + 2.0);
-STATIONS.ghost.pick.scale.set(1.5, 1.5, 1.7);
-STATIONS.ghost.pick.position.set(V2.ghost.x, 4.8, V2.ghost.z - 0.5);
+STATIONS.ghost.pick.scale.set(1.7, 1.5, 2.2);
+STATIONS.ghost.pick.position.set(V2.ghost.x, 4.8, V2.ghost.z + 1.7);
 STATIONS.ghost.npc = '小灯';
 STATIONS.ghost.mystery = '小灯说它其实不怕黑，只是怕一个人';
 STATIONS.ferris.anchor.set(-8.5, 16.8, -7.0);
@@ -143,7 +145,7 @@ async function actTrain(opts){
   const mo = structures.mono, actor = currentActor;
   const first = !isDone('train');
   mo.riding = true; mo.lap = 0; mo.onLap = null;
-  seatActor(actor, mo.cars[1], 0.42, -Math.PI / 2);
+  seatActor(actor, mo.cars[1], mo.seatY, -Math.PI / 2);
   showBubble(ANCH_V2.train, '铛铛', pick(['“车铃响三声就发车——叮叮叮！”', '“坐稳扶好，星环列车要绕园一圈咯。”']), 3400);
   await new Promise(function(res){ mo.onLap = res; });
   mo.riding = false; mo.onLap = null;
@@ -181,7 +183,6 @@ async function actTheater(opts){
     });
   }
   if(idx === undefined || idx === null) return;
-  const before = state.day.done.theater; // ensure not interfere
   th.show = true; th.showT = 0; th.showIdx = idx; th.onShowEnd = null;
   showBubble(ANCH_V2.theater, '星导', '“今晚的节目：《' + SHOWS[idx].name + '》——请入座。”', 3600);
   await new Promise(function(res){ th.onShowEnd = res; });
@@ -276,8 +277,16 @@ const ghostNdc = new THREE.Vector2();
 function updateGhostHud(){
   const hud = document.getElementById('ghostHud'); if(!hud) return;
   const total = ghostRide.waves.length;
-  const cur = clamp(ghostRide.room + 1, 1, total);
   const I = structures.ghostInterior;
+  // 房间名跟着相机实际所在的房间走（穿门/走廊时不会停在上一间）
+  let cur = ghostRide.room;
+  if(I){
+    for(let i = 0; i < I.rooms.length; i++){
+      const r = I.rooms[i];
+      if(ghostRide.z <= r.z0 && ghostRide.z > r.z1){ cur = i; break; }
+    }
+  }
+  cur = clamp(cur + 1, 1, total);
   const nm = I && I.rooms[cur - 1] ? I.rooms[cur - 1].name : '';
   hud.querySelector('.gh-room').textContent = '鬼屋 · 第 ' + cur + ' / ' + total + ' 间' + (nm ? ' · ' + nm : '');
   hud.querySelector('.gh-stats').textContent = '驱散 ' + ghostRide.dispersed + ' · 被吓 ' + ghostRide.scared;
@@ -289,7 +298,7 @@ function enterGhostRide(opts){
     const I = structures.ghostInterior; if(!I){ res(false); return; }
     const actor = currentActor || museActor;
     ghostRide.active = true; ghostRide.auto = !!opts.auto; ghostRide.actor = actor; ghostRide.resolve = res;
-    ghostRide.z = 2.0; ghostRide.room = 0; ghostRide.waveIdx = -1; ghostRide.waveTimer = 0.4;
+    ghostRide.z = 1.8; ghostRide.room = 0; ghostRide.waveIdx = -1; ghostRide.waveTimer = 0;
     ghostRide.dispersed = 0; ghostRide.scared = 0; ghostRide.flash = 0; ghostRide.shake = 0; ghostRide.t = 0;
     ghostRide.stage = 'walk'; ghostRide.done = false; ghostRide.bailed = false; ghostRide.autoTimer = 0; ghostRide.cool = 0;
     for(const g of I.ghosts){ if(g.alive){ g.alive = false; I.group.remove(g.grp); } }
@@ -309,7 +318,7 @@ function ghostSpawnWave(){
   for(let i = 0; i < w.count; i++){
     const boss = w.boss && i === 0;
     const x = rnd(-1.0, 1.0);
-    const z = clamp(camZ - (7.2 + i * 1.7), I.zB + 1.5, camZ - 2.5);
+    const z = clamp(camZ - (5.2 + i * 1.7), I.zB + 1.5, camZ - 2.5);
     const gh = I.spawnGhost(x, 0.2, z, boss ? 3 : 1, boss);
     gh.speed = 0.8 + ghostRide.room * 0.12 + (boss ? -0.15 : 0) + rnd(0, 0.2);
   }
@@ -409,27 +418,35 @@ function updateGhostRide(dt, t){
   if(ghostRide.cool > 0) ghostRide.cool -= dt;
   const alive = [];
   for(const g of I.ghosts){ if(g.alive) alive.push(g); }
-  // 波次推进
+  // 波次推进（房间驱动）：清空一间 → 沿走廊走到下一间门口 → 在该房间内刷下一波；五间走完再走向出口
   if(!alive.length){
-    ghostRide.waveTimer -= dt;
-    if(ghostRide.waveTimer <= 0){
-      if(ghostRide.waveIdx + 1 < ghostRide.waves.length){
-        ghostRide.waveIdx++;
-        ghostRide.room = ghostRide.waves[ghostRide.waveIdx].room;
-        ghostSpawnWave();
-        ghostRide.waveTimer = 0.7;
-        updateGhostHud();
-      } else if(ghostRide.stage !== 'exit'){
+    if(ghostRide.stage === 'fight') ghostRide.stage = 'walk';
+    if(ghostRide.stage === 'walk'){
+      const nextIdx = ghostRide.waveIdx + 1;
+      if(nextIdx < ghostRide.waves.length){
+        const room = ghostRide.waves[nextIdx].room;
+        const entryZ = I.rooms[room].z0 - 0.7;
+        const walkSpeed = Math.max(ghostRide.speed, 3.4);
+        if(ghostRide.z > entryZ + 0.001){
+          ghostRide.z = Math.max(entryZ, ghostRide.z - walkSpeed * dt);
+        }
+        if(ghostRide.z <= entryZ + 0.001){
+          ghostRide.z = entryZ;
+          ghostRide.waveIdx = nextIdx;
+          ghostRide.room = room;
+          ghostSpawnWave();
+          ghostRide.stage = 'fight';
+        }
+      } else {
         ghostRide.stage = 'exit';
       }
+    } else if(ghostRide.stage === 'exit'){
+      ghostRide.z -= ghostRide.speed * dt;
+      if(ghostRide.z <= I.zB + 1.5){
+        ghostRide.z = I.zB + 1.5;
+        if(!ghostRide.done){ ghostRide.done = true; finishGhostRide(false); return; }
+      }
     }
-  }
-  // 相机推进
-  const moving = ghostRide.stage === 'exit' || alive.length === 0;
-  if(moving){ ghostRide.z -= ghostRide.speed * dt; }
-  if(ghostRide.z <= I.zB + 1.5){
-    ghostRide.z = I.zB + 1.5;
-    if(ghostRide.stage === 'exit' && !ghostRide.done){ ghostRide.done = true; finishGhostRide(false); return; }
   }
   // 幽灵行为
   for(const g of alive){
@@ -463,7 +480,7 @@ function updateGhostRide(dt, t){
 function updateGhostCamera(dt, t){
   const I = structures.ghostInterior;
   const z = ghostRide.z, baseY = I.group.position.y;
-  let sx = Math.sin(t * 1.4) * 0.05, sy = Math.sin(t * 2.8) * 0.035;
+  let sx = Math.sin(t * 1.4) * 0.025, sy = Math.sin(t * 2.8) * 0.035;
   if(ghostRide.shake > 0){ const k = ghostRide.shake; sx += (Math.random() - 0.5) * 0.24 * k; sy += (Math.random() - 0.5) * 0.2 * k; ghostRide.shake = Math.max(0, ghostRide.shake - dt * 2.4); }
   camera.position.set(sx, baseY + ghostRide.camY + sy, z);
   camera.lookAt(sx * 0.3, baseY + 1.45, z - 5);
@@ -553,8 +570,8 @@ function updateV2(dt, t){
     let targetOpen = th.show ? 1 : 0;
     th.curOpen += (targetOpen - th.curOpen) * Math.min(1, dt * 3.2);
     const s = Math.max(0.12, 1 - th.curOpen * 0.86);
-    th.curL.scale.x = s; th.curL.position.x = -6.3 + 3.1 * s;
-    th.curR.scale.x = s; th.curR.position.x = 6.3 - 3.1 * s;
+    th.curL.scale.x = s; th.curL.position.x = -th.curEdge + th.curHalf * s;
+    th.curR.scale.x = s; th.curR.position.x = th.curEdge - th.curHalf * s;
     if(th.show){
       th.showT += dt;
       const p = th.showT;
@@ -565,13 +582,15 @@ function updateV2(dt, t){
       });
       th.actors.forEach(function(a, i){
         a.visible = true;
-        a.position.y = 0.85 + Math.abs(Math.sin(t * 4 + i * 1.5)) * 0.28;
+        a.position.y = (th.floorTop - 0.58) + Math.abs(Math.sin(t * 4 + i * 1.5)) * 0.28;
         a.rotation.y = Math.sin(t * 3 + i) * 0.9;
         a.rotation.z = Math.sin(t * 4 + i * 2) * 0.18;
       });
       if(Math.random() < dt * 14){
-        const gp = th.group.position, gx = gp.x + rnd(-4.5, 4.5), gz = gp.z + rnd(-2.5, 2.5);
-        sparkFx.spawn(gx, 5.2, gz, rnd(-0.8, 0.8), rnd(0.4, 1.6), rnd(-0.8, 0.8), pick(['#ffd98a', '#ff9ab5', '#9fe8ff', '#c3b0ff']), rnd(0.7, 1.2), 1.1);
+        // 彩屑按舞台局部坐标生成，并随剧场朝向旋转到世界（不再直接加世界坐标）
+        const gp = th.group.position, ry = th.group.rotation.y;
+        const lx = rnd(-4.4, 4.4), lz = rnd(-2.8, 1.6);
+        sparkFx.spawn(gp.x + lx * Math.cos(ry) + lz * Math.sin(ry), 5.2, gp.z - lx * Math.sin(ry) + lz * Math.cos(ry), rnd(-0.8, 0.8), rnd(0.4, 1.6), rnd(-0.8, 0.8), pick(['#ffd98a', '#ff9ab5', '#9fe8ff', '#c3b0ff']), rnd(0.7, 1.2), 1.1);
       }
       if(p > 5.4 && th.onShowEnd){ const f = th.onShowEnd; th.onShowEnd = null; f(); }
     } else {

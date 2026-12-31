@@ -60,7 +60,7 @@ try:
         time.sleep(1.0); shotp("v4_ghost_manor.png")
         ev("window.StardustPark.setView({az:1.0, pol:1.0, rad:50, tx:24, ty:3, tz:6})", ap=False)
         time.sleep(1.0); shotp("v4_lake.png")
-        ev("window.StardustPark.setView({az:-0.6, pol:1.1, rad:46, tx:-17, ty:4, tz:11})", ap=False)
+        ev("window.StardustPark.setView({az:0.35, pol:1.08, rad:40, tx:-15, ty:3.5, tz:-18.5})", ap=False)
         time.sleep(1.0); shotp("v4_theater.png")
         ev("window.StardustPark.setView({az:0.2, pol:1.1, rad:50, tx:-24, ty:7, tz:16})", ap=False)
         time.sleep(1.0); shotp("v4_train_station.png")

@@ -337,7 +337,7 @@ const WALK_NODES = {
   corridor: { x: 4.2,   z: 6.6 },
   popcorn:  { x: 9.4,   z: 6.0 },
   j4:       { x: 11.9,  z: 6.6 },
-  ghost:    { x: 13.2,  z: 2.6 },
+  ghost:    { x: 12.0,  z: 4.4 },
   wish:     { x: 5.2,   z: 12.9 }
 };
 const WALK_EDGES = [

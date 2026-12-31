@@ -4,7 +4,7 @@ import os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = HERE
-ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))   # 仓库根目录（src 的上一级）
 DST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "stardust-park-3d.html")
 
 def rd(name):

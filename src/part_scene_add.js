@@ -75,8 +75,8 @@ function buildNature(){
     stdMat(0xc98a3a, { roughness: 0.95, emissive: 0x6a4312, emissiveIntensity: 0.28, flatShading: true })
   ];
   const treeSpots = [
-    [-25, 7, 1.15], [-24, -3, 1.25], [-20, -12, 1.1], [-13, -18, 1.3], [-3, -20, 1.15],
-    [8, -20, 1.25], [17, -16, 1.05], [24, -8, 1.2], [26, 2, 1.1], [21, 10, 1.0],
+    [-25, 7, 1.15], [-24, -3, 1.25], [-21, -7, 1.1], [2, -23, 1.3], [-3, -20, 1.15],
+    [8, -20, 1.25], [17, -16, 1.05], [24, -8, 1.2], [24, 17.2, 1.1], [17.6, 20.2, 1.0],
     [-21, 13, 1.0], [-12, 17, 0.95], [19, 15, 0.95], [-29, 2, 1.1], [15, -21, 1.0]
   ];
   treeSpots.forEach(function(s, i){
@@ -89,9 +89,9 @@ function buildNature(){
   // 灌木
   const bushMats = [stdMat(0x1d5a44, { roughness: 1, emissive: 0x0a2a1e, emissiveIntensity: 0.25 }), stdMat(0x2a6a50, { roughness: 1, emissive: 0x0c3022, emissiveIntensity: 0.25 })];
   const bushSpots = [
-    [-18.5, 10.5], [-17.5, 4.2], [-11.5, 3.2], [-9.4, 12.2], [-15.5, -3.2], [-11.5, -11.6],
-    [-5.2, -12.6], [3.2, -12.2], [11.2, -11.6], [16.5, -9.4], [20.5, -2.4], [19.6, 6.2],
-    [15.4, 12.8], [-4.6, 9.4], [11.2, 15.8], [-17.2, 14.2], [22.4, 12.6], [-23.5, 17.2]
+    [-18.5, 10.5], [-19.2, 3.4], [-14.8, 2.0], [-13.0, 12.6], [-15.5, -3.2], [-5.8, -10.2],
+    [-5.2, -12.6], [-2.4, -12.4], [11.2, -11.6], [17.4, -11.8], [23.4, -6.2], [16.8, 7.0],
+    [16.9, 14.8], [-4.8, 15.0], [11.2, 15.8], [-17.2, 14.2], [24.6, 15.2], [-23.5, 17.2]
   ];
   bushSpots.forEach(function(s, i){
     const grp = new THREE.Group();
@@ -108,12 +108,12 @@ function buildNature(){
     scene.add(grp);
   });
   // 花坛
-  makeFlowerBed(2.6, 15.8, 1.1, 11);
-  makeFlowerBed(-8.6, 13.6, 1.2, 22);
-  makeFlowerBed(14.8, 8.6, 1.15, 33);
-  makeFlowerBed(-9.4, 5.4, 1.0, 44);
+  makeFlowerBed(7.4, 17.8, 1.1, 11);
+  makeFlowerBed(-8.8, 15.4, 1.2, 22);
+  makeFlowerBed(15.9, 12.2, 1.15, 33);
+  makeFlowerBed(-11.4, 15.2, 1.0, 44);
   // 长椅
-  makeBenchAt(-4.2, 12.4, 0.55);
+  makeBenchAt(1.6, 14.8, 0.2);
   makeBenchAt(13.9, 9.6, -2.0);
 }
 
@@ -177,7 +177,7 @@ function buildFauna(){
   });
 
   const bfCols = [0xffd98a, 0xff9ab5, 0x9fe8ff, 0xc3b0ff, 0xb8ffcf];
-  const bfSpots = [[2.6, 15.8], [2.6, 15.8], [-8.6, 13.6], [-8.6, 13.6], [14.8, 8.6], [14.8, 8.6]];
+  const bfSpots = [[7.4, 17.8], [7.4, 17.8], [-8.8, 15.4], [-8.8, 15.4], [15.9, 12.2], [15.9, 12.2]];
   bfSpots.forEach(function(s, i){
     const g = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color: bfCols[i % bfCols.length], side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
