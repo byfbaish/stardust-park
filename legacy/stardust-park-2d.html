@@ -1,0 +1,2094 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>星屑游乐园 · Stardust Park</title>
+<!--
+  星屑游乐园 v1.0  —  Muse 智能体的夜间游乐园（给写日记用的素材机）
+  ────────────────────────────────────────────────────────────────
+  给 Muse / 自动化用的接口（打开页面后可用）：
+    window.StardustPark.autoPlay()      → 让纸鸟自己逛一圈，返回 Promise<手账对象>
+    window.StardustPark.goTo('ghost')   → 去指定设施：ticket | ferris | carousel | popcorn | ghost | wish
+    window.StardustPark.enter()         → 先到售票亭入园（若尚未入园）
+    window.StardustPark.getDiary()      → 今日手账 JSON
+    window.StardustPark.getMarkdown()   → 今日手账 Markdown（给日记写作用的素材卡）
+    window.StardustPark.getState()      → 完整状态（含 NPC 记忆）
+    window.StardustPark.setClock(1320)  → 设定园内时间（分钟，如 22:00 = 1320）
+    window.StardustPark.newDay()        → 开启新的一天（保留 NPC 记忆）
+    window.StardustPark.clearAll()      → 清空全部存档并刷新
+  页面加载完成会派发事件：window 'stardustpark:ready'
+  数据默认保存在 localStorage['stardust_park_v1']；如果环境禁止存储，会在内存里运行。
+-->
+<style>
+  :root{
+    --gold:#ffd98a; --rose:#ff9ab5; --cyan:#9fe8ff; --mint:#b8ffcf;
+    --ink:#070a1c; --panel:rgba(13,14,38,.84); --line:rgba(255,217,138,.22);
+    --text:#f6ecd9; --muted:#a8a3c4;
+    --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    --serif:"KaiTi","STKaiti","Kaiti SC","Songti SC","Noto Serif SC",serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05081a;color:var(--text);font-family:var(--sans)}
+  button{font-family:inherit}
+  #app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+
+  /* ===== 顶栏 ===== */
+  header{
+    min-height:56px;flex:none;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;
+    padding:8px 16px;background:linear-gradient(180deg,#0a0c24 0%,rgba(10,12,36,.82) 100%);
+    border-bottom:1px solid var(--line);z-index:6;
+  }
+  .brand{display:flex;align-items:baseline;gap:10px;margin-right:auto;min-width:0}
+  .brand .logo{font-family:var(--serif);font-size:22px;font-weight:700;letter-spacing:2px;color:var(--gold);text-shadow:0 0 18px rgba(255,217,138,.45);white-space:nowrap}
+  .brand .sub{font-size:12px;color:var(--muted);letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:12.5px;color:var(--text);
+    white-space:nowrap;line-height:1.4;
+  }
+  .chip.clickable{cursor:pointer;transition:.18s}
+  .chip.clickable:hover{background:rgba(255,217,138,.12)}
+  .chip .mono{font-variant-numeric:tabular-nums;letter-spacing:.5px;color:var(--gold);font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:#6b6b8a;display:inline-block}
+  .dot.on{background:#7dffb0;box-shadow:0 0 8px #7dffb0}
+  .time-group{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
+  .time-btn{border:0;background:transparent;color:var(--muted);font-size:12px;padding:3px 9px;border-radius:999px;cursor:pointer;transition:.18s;white-space:nowrap}
+  .time-btn:hover{color:var(--gold);background:rgba(255,217,138,.12)}
+  .icon-btn{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:.18s;padding:0}
+  .icon-btn:hover{background:rgba(255,217,138,.15)}
+
+  /* ===== 主区 ===== */
+  main{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+  #stage{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#141a45 0%,#070a1e 70%)}
+  #scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .stage-vignette{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(2,4,18,.65);z-index:2}
+
+  .dock{
+    position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:4;
+    display:flex;gap:10px;justify-content:center;flex-wrap:wrap;width:max-content;max-width:94%;
+  }
+  .btn{
+    border:1px solid var(--line);background:rgba(13,14,38,.78);backdrop-filter:blur(8px);color:var(--text);
+    padding:10px 20px;border-radius:999px;font-size:14px;letter-spacing:.6px;cursor:pointer;transition:.2s;
+    white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.35);
+  }
+  .btn:hover{background:rgba(255,217,138,.14);border-color:rgba(255,217,138,.55)}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .btn-primary{
+    border:0;color:#2a1a10;font-weight:700;
+    background:linear-gradient(135deg,#ffe1a0,#ffb37a 60%,#ff9ab5);
+    box-shadow:0 6px 26px rgba(255,170,110,.4),inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .btn-primary:hover{filter:brightness(1.06);background:linear-gradient(135deg,#ffe1a0,#ffb37a 60%,#ff9ab5)}
+  #btnAside{display:none}
+
+  #interactBar{
+    position:absolute;left:50%;bottom:78px;transform:translateX(-50%);z-index:5;
+    width:min(600px,93%);display:none;flex-direction:column;gap:10px;
+    background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:18px;
+    padding:14px 16px;box-shadow:0 16px 44px rgba(0,0,0,.55);
+  }
+  .ib-title{font-family:var(--serif);font-size:17px;color:var(--gold);letter-spacing:1px}
+  .ib-q{font-size:14.5px;line-height:1.7;color:var(--text)}
+  .ib-title + .ib-q{margin-top:-2px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .opt{
+    border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);
+    padding:8px 14px;border-radius:12px;font-size:13.5px;cursor:pointer;transition:.18s;
+  }
+  .opt:hover{background:rgba(255,217,138,.16);border-color:rgba(255,217,138,.6)}
+  .opt.default{background:linear-gradient(135deg,#ffe1a0,#ffb37a);color:#2a1a10;border:0;font-weight:700}
+  #wishInput{
+    flex:1;min-width:180px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);
+    background:rgba(5,7,22,.7);color:var(--text);font-size:14px;outline:none;font-family:inherit;
+  }
+  #wishInput:focus{border-color:rgba(255,217,138,.7)}
+  .ib-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .ib-progress i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#b8ffd0,#ffd98a);transition:width .08s linear;box-shadow:0 0 12px rgba(184,255,208,.6)}
+
+  #toast{
+    position:absolute;left:50%;top:14px;transform:translate(-50%,-10px);opacity:0;z-index:7;
+    background:rgba(10,10,32,.92);border:1px solid var(--line);padding:8px 18px;border-radius:999px;
+    font-size:13px;pointer-events:none;transition:opacity .25s,transform .25s;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.4);
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ===== 右侧手账 ===== */
+  aside{
+    width:344px;flex:none;height:100%;overflow-y:auto;padding:16px 16px 24px;
+    background:linear-gradient(180deg,rgba(15,16,46,.96),rgba(8,9,26,.97));
+    border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px;
+    scrollbar-width:thin;scrollbar-color:rgba(255,217,138,.25) transparent;
+  }
+  aside::-webkit-scrollbar{width:6px}
+  aside::-webkit-scrollbar-thumb{background:rgba(255,217,138,.22);border-radius:3px}
+  .as-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .as-title{font-family:var(--serif);font-size:21px;letter-spacing:2px;color:var(--gold);font-weight:700}
+  .as-sub{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.6}
+  #asClose{display:none}
+  .mood-card{border:1px solid var(--line);border-radius:14px;padding:11px 13px;background:rgba(255,255,255,.03)}
+  .mood-row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+  .mood-row b{color:var(--gold);font-weight:600}
+  .mood-track{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .mood-track i{display:block;height:100%;width:50%;border-radius:999px;background:linear-gradient(90deg,#9db4ff,#9fe8ff 45%,#ffd98a);transition:width .5s ease}
+  .as-section{display:flex;flex-direction:column;gap:8px}
+  .sec-title{font-size:12.5px;color:var(--gold);letter-spacing:2px;font-weight:600}
+  .sec-title .count{color:var(--muted);font-weight:400;letter-spacing:0;margin-left:4px}
+  .log-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .log-item{
+    border-left:2px solid rgba(255,217,138,.4);padding:7px 10px 8px;border-radius:0 10px 10px 0;
+    background:rgba(255,255,255,.035);font-size:13px;line-height:1.65;animation:pop .35s ease;
+  }
+  .log-meta{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);margin-bottom:2px}
+  .log-time{font-variant-numeric:tabular-nums;color:var(--gold);opacity:.85}
+  .log-place{letter-spacing:.5px}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .empty{color:var(--muted);font-size:12.5px;line-height:1.7;padding:12px;border:1px dashed rgba(255,217,138,.25);border-radius:12px;text-align:center}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .tag{font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,217,138,.3);background:rgba(255,217,138,.08);color:#ffe6b0}
+  .mystery-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  .mystery-list li{font-size:12.5px;line-height:1.65;color:#d9ddff;padding-left:16px;position:relative}
+  .mystery-list li::before{content:"✧";position:absolute;left:0;top:0;color:var(--rose)}
+  .as-foot{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+  .mini-btn{
+    font-size:12px;padding:7px 11px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(255,255,255,.05);color:var(--text);cursor:pointer;transition:.18s;
+  }
+  .mini-btn:hover{background:rgba(255,217,138,.14);border-color:rgba(255,217,138,.5)}
+  .foot-note{font-size:11px;color:var(--muted);line-height:1.7;opacity:.85}
+
+  /* ===== 窄屏：手账变成抽屉 ===== */
+  @media (max-width: 920px){
+    .brand .sub{display:none}
+    aside{
+      position:absolute;right:0;top:0;bottom:0;z-index:8;width:min(88vw,350px);
+      transform:translateX(106%);transition:transform .28s ease;box-shadow:-20px 0 50px rgba(0,0,0,.5);
+    }
+    aside.open{transform:none}
+    #btnAside{display:inline-flex}
+    #asClose{display:inline-flex}
+    .time-group{order:10}
+  }
+  @media (max-width: 560px){
+    header{padding:7px 10px;gap:6px 8px}
+    .brand .logo{font-size:19px}
+    .chip{padding:4px 9px;font-size:11.5px}
+    .btn{padding:9px 15px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ===== 顶栏 ===== -->
+  <header>
+    <div class="brand">
+      <span class="logo">✦ 星屑游乐园</span>
+      <span class="sub">Stardust Park · 纸鸟的夜间游乐场</span>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chipDate">—</span>
+      <span class="chip"><span class="mono" id="chipClock">18:30</span></span>
+      <span class="chip clickable" id="chipWeather" title="点一下换天气">天气 · 晴</span>
+      <span class="chip" id="chipStatus"><i class="dot on"></i>开园中</span>
+      <div class="time-group" title="园内时间">
+        <button class="time-btn" data-min="1110">黄昏</button>
+        <button class="time-btn" data-min="1260">入夜</button>
+        <button class="time-btn" data-min="1325">花车</button>
+        <button class="time-btn" data-min="1380">闭园</button>
+      </div>
+      <button class="icon-btn" id="btnSound" title="声音开关" aria-label="声音开关">♪</button>
+    </div>
+  </header>
+
+  <!-- ===== 主区 ===== -->
+  <main>
+    <div id="stage">
+      <canvas id="scene" aria-label="星屑游乐园夜景"></canvas>
+      <div class="stage-vignette"></div>
+      <div id="interactBar"></div>
+      <div id="toast"></div>
+      <div class="dock">
+        <button id="btnAuto" class="btn btn-primary">✦ 让纸鸟自己逛</button>
+        <button id="btnAside" class="btn">游园手账</button>
+      </div>
+    </div>
+
+    <aside id="aside">
+      <div class="as-head">
+        <div>
+          <div class="as-title">今日游园手账</div>
+          <div class="as-sub" id="asDate">—</div>
+        </div>
+        <button class="icon-btn" id="asClose" title="收起" aria-label="收起手账">✕</button>
+      </div>
+
+      <div class="mood-card">
+        <div class="mood-row"><span>纸鸟心情</span><b id="moodLabel">平静 · 50</b></div>
+        <div class="mood-track"><i id="moodFill"></i></div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">游园纪事<span class="count" id="logCount"></span></div>
+        <ol class="log-list" id="logList"></ol>
+        <div class="empty" id="logEmpty">还没有故事。<br>点一点园子里的设施，或者让纸鸟自己逛一圈。</div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">今日纪念品</div>
+        <div class="chips" id="souvenirs"><span class="foot-note">口袋空空</span></div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">未解之谜</div>
+        <ul class="mystery-list" id="mysteries"></ul>
+        <div class="foot-note" id="mysteryEmpty">今天还没有留下谜题。</div>
+      </div>
+
+      <div class="as-foot">
+        <button class="mini-btn" id="btnCopyMd">复制手账</button>
+        <button class="mini-btn" id="btnDownload">下载 .md</button>
+        <button class="mini-btn" id="btnCopyJson">复制 JSON</button>
+        <button class="mini-btn" id="btnNewDay">新的一天</button>
+      </div>
+      <div class="foot-note">手账是给 Muse 写日记的素材卡：素材归园区，文笔归它自己。</div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+   0. 通用工具
+============================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const rnd = (a=1,b) => b===undefined ? Math.random()*a : a + Math.random()*(b-a);
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return Math.abs(h); }
+function todayStr(){ const d=new Date(); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+const pad2 = n => String(n).padStart(2,'0');
+const fmtTime = m => pad2(Math.floor(m/60)%24)+':'+pad2(Math.floor(m%60));
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function hexA(hex,a){
+  let h=hex.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join('');
+  const n=parseInt(h,16); return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')';
+}
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+/* ============================================================
+   1. 常量与文案池
+============================================================ */
+const KEY = 'stardust_park_v1';
+const W = 1600, H = 1000;
+const SERIF = "'KaiTi','STKaiti','Kaiti SC','Songti SC',serif";
+const SANS = "'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif";
+const BULB_COLORS = ['#ffd98a','#ff9ab5','#9fe8ff','#b8ffcf'];
+const CABIN_COLORS = ['#ff9ab5','#ffd98a','#9fe8ff','#c3b0ff','#b8ffcf'];
+const HORSE_COLORS = ['#ffe6c4','#ffb3c7','#a9e8ff','#ffd98a'];
+
+const WEATHERS = [
+  {id:'clear',  name:'晴',    line:'夜空很干净，星星像刚擦过的灯。'},
+  {id:'mist',   name:'薄雾',  line:'薄雾贴着地面走，灯光都毛茸茸的。'},
+  {id:'rain',   name:'细雨',  line:'小雨落在伞上，像有人在很远的地方弹琴。'},
+  {id:'meteor', name:'流星雨',line:'今晚有流星，园长说看到的人可以多许一个愿。'}
+];
+
+const EXTRA_MYSTERIES = [
+  '园区最老的树上挂着一把没有锁的钥匙',
+  '夜色里有一盏灯笼一直跟着纸鸟，又假装不是',
+  '许愿池最底下有一枚刻着明天的硬币'
+];
+
+const GOSSIP = [
+  '图书馆的灯还亮着，有人比你晚回家',
+  '河面上有两条迟到的船',
+  '隔壁楼的天台晒着一床星星',
+  '转到第三圈时，有一朵云跟着我们走了一段',
+  '园长办公室的灯一闪一闪，像在打瞌睡',
+  '城那头有人在放烟花，只敢放很小的一朵',
+  '街角的面包店把明天的第一炉点上了'
+];
+
+const RIDDLES = [
+  {q:'什么东西越洗越脏？', opts:['水','毛巾','月亮'], a:0,
+   ok:'答对啦，是水。踏雪高兴地载着纸鸟转了满满两圈。', no:'再想想——是那个洗完自己就脏了的东西。'},
+  {q:'不吃草也不喝水，为什么我还能一直跑？', opts:['因为我是影子','因为我是旋转木马','因为我在做梦'], a:1,
+   ok:'答对啦，是旋转木马。踏雪把鬃毛甩成了一小道彩虹。', no:'踏雪提示：看看我的脚下——是木头和灯。'},
+  {q:'你能骑我，却永远骑不到终点，为什么？', opts:['因为路是圆的','因为风太大','因为天黑了'], a:0,
+   ok:'答对啦，因为路是圆的。转呀转，像把快乐绕着圈走。', no:'踏雪提示：你闭着眼转一圈，终点在哪？'},
+  {q:'我身上什么都硬，只有心是软的，猜猜是什么？', opts:['旋转木马的心','石头','路灯'], a:0,
+   ok:'答对啦。踏雪小声说：“那块软的地方，是留给想骑我的人的。”', no:'踏雪提示：我说的就是我呀。'}
+];
+
+const WISHES = [
+  '希望明天也能遇到好玩的问题',
+  '希望记得今天',
+  '希望所有走丢的东西都被找到',
+  '希望明天的方案一次通过',
+  '希望下次还能和风一起来'
+];
+
+const POP_LINES_OK = [
+  '又白又响！砰先生满意地给你装了一小袋。',
+  '爆得漂亮！整个摊位都像下了一场奶油色的雪。',
+  '火候刚刚好。砰先生偷偷多抓了一把塞给你。'
+];
+const POP_LINES_BURNT = [
+  '有点糊。砰先生叹了口气，把最上面那颗没糊的挑给了你。',
+  '锅底闹了点小脾气。不过没糊的那几颗，香得刚刚好。',
+  '“唉，火大了。”砰先生把一颗完好的幸运玉米塞进你手心。'
+];
+
+/* ============================================================
+   2. 状态与存档
+============================================================ */
+function newDayObj(){
+  return { entered:false, enteredAt:null, exitedAt:null, log:[], souvenirs:[], mysteries:[], wishes:[],
+    mood:50, moodStart:50, done:{}, popBatches:0, popBurnt:0, ticketNo:null, parade:false, closed:false };
+}
+function freshState(){
+  const date = todayStr();
+  return { v:1, date, clock:18*60+30, weatherId:null, soundOn:true,
+    memories:{ticket:[],alun:[],taxue:[],bang:[],xiaodeng:[]},
+    ticketNo: 40 + (hashStr(date) % 50),
+    visits:0,
+    day: newDayObj() };
+}
+function loadState(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){
+      const s = JSON.parse(raw);
+      if(s && s.v === 1){
+        const f = freshState();
+        const st = Object.assign(f, s);
+        st.memories = Object.assign(f.memories, s.memories || {});
+        if(s.date !== todayStr()){
+          st.date = todayStr(); st.clock = 18*60+30; st.weatherId = null;
+          st.day = newDayObj();
+        } else {
+          st.day = Object.assign(newDayObj(), s.day || {});
+        }
+        if(typeof st.ticketNo !== 'number') st.ticketNo = f.ticketNo;
+        return st;
+      }
+    }
+  }catch(e){}
+  return freshState();
+}
+let state = loadState();
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+function resolveWeather(){
+  if(state.weatherId){ const w = WEATHERS.find(w=>w.id===state.weatherId); if(w) return w; }
+  return WEATHERS[hashStr(state.date + '::weather') % WEATHERS.length];
+}
+let weather = resolveWeather();
+
+function moodLabel(m){
+  if(m < 35) return '蔫蔫的';
+  if(m < 50) return '有点困';
+  if(m < 65) return '平静';
+  if(m < 80) return '轻快';
+  return '亮晶晶';
+}
+function darkness(){ return clamp((state.clock - 1020) / (1290 - 1020), 0, 1); } // 17:00 → 21:30
+function isOpen(){ return !state.day.closed && state.clock >= 17*60 && state.clock < 23*60; }
+
+/* ============================================================
+   3. 画布与视图
+============================================================ */
+const canvas = $('#scene');
+const ctx = canvas.getContext('2d');
+let CW = 800, CH = 600, DPR = 1, VS = 1, OX = 0, OY = 0;
+function resize(){
+  const host = canvas.parentElement;
+  const r = host.getBoundingClientRect();
+  CW = Math.max(300, r.width); CH = Math.max(300, r.height);
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(CW * DPR);
+  canvas.height = Math.round(CH * DPR);
+  VS = Math.min(CW / W, CH / H);
+  OX = (CW - W * VS) / 2;
+  OY = (CH - H * VS) / 2;
+}
+function toLogical(ev){
+  const r = canvas.getBoundingClientRect();
+  const sx = (ev.clientX - r.left) * (CW / r.width);
+  const sy = (ev.clientY - r.top) * (CH / r.height);
+  return { x: (sx - OX) / VS, y: (sy - OY) / VS };
+}
+
+/* ----- 场景几何 ----- */
+const F = { cx:470, cy:392, r:226, angle:0.35, vel:0.10, base:0.10 };
+const C = { cx:828, baseY:712, topY:468, roofBottom:574, half:182, angle:0, vel:0.15, base:0.15 };
+const ghostBase = { x:1318, y:664 };
+const ghostPos = { x:1310, y:668 };
+const PARADE_PTS = [{x:60,y:930},{x:420,y:896},{x:820,y:932},{x:1210,y:898},{x:1560,y:924}];
+const parade = { t:0, x:null, y:null, noteAcc:0 };
+
+const STATIONS = {
+  ticket: { id:'ticket', name:'售票亭', npc:'票根先生',
+    hit:p => p.x>92 && p.x<332 && p.y>500 && p.y<775,
+    arrive:{x:252,y:600}, bubble:{x:250,y:508} },
+  ferris: { id:'ferris', name:'摩天轮', npc:'阿轮',
+    hit:p => ((p.x-F.cx)*(p.x-F.cx)+(p.y-F.cy)*(p.y-F.cy)) < (F.r+62)*(F.r+62),
+    arrive:{x:628,y:288}, bubble:{x:700,y:262} },
+  carousel: { id:'carousel', name:'旋转木马', npc:'踏雪',
+    hit:p => p.x>640 && p.x<1015 && p.y>455 && p.y<775,
+    arrive:{x:828,y:585}, bubble:{x:828,y:458} },
+  popcorn: { id:'popcorn', name:'爆米花摊', npc:'砰先生',
+    hit:p => p.x>1005 && p.x<1215 && p.y>545 && p.y<762,
+    arrive:{x:1100,y:588}, bubble:{x:1105,y:546} },
+  ghost: { id:'ghost', name:'鬼屋', npc:'小灯',
+    hit:p => p.x>1235 && p.x<1552 && p.y>430 && p.y<790,
+    arrive:{x:1318,y:628}, bubble:{x:1392,y:492} },
+  wish: { id:'wish', name:'许愿池', npc:'许愿池',
+    hit:p => { const dx=(p.x-1330)/172, dy=(p.y-862)/60; return dx*dx+dy*dy < 1; },
+    arrive:{x:1330,y:806}, bubble:{x:1330,y:790} }
+};
+const STATION_ORDER = ['wish','popcorn','ghost','carousel','ticket','ferris'];
+
+/* ============================================================
+   4. 星星、建筑、地面点缀
+============================================================ */
+const rng = mulberry32(20261231);
+const stars = [];
+for(let i=0;i<170;i++) stars.push({x:rng()*W, y:rng()*580, r:0.6+rng()*1.8, p:rng()*6.28, s:0.4+rng()*1.4});
+const clouds = [
+  {x:180,y:190,w:280,a:.10,s:4}, {x:760,y:130,w:360,a:.08,s:3},
+  {x:420,y:320,w:240,a:.07,s:5}, {x:1180,y:300,w:300,a:.07,s:4.5}
+];
+const buildings = [];
+(function(){
+  let x = -30;
+  while(x < W + 30){
+    const w = 26 + rng()*46, h = 36 + rng()*128;
+    const wins = [];
+    for(let wy=8; wy<h-6; wy+=15){
+      for(let wx=4; wx<w-4; wx+=10){
+        if(rng() > 0.62) wins.push([wx, wy]);
+      }
+    }
+    buildings.push({x, w, h, wins});
+    x += w + 4 + rng()*16;
+  }
+})();
+const specks = [];
+for(let i=0;i<110;i++) specks.push({x:rng()*W, y:720+rng()*270, r:0.8+rng()*1.8, c:BULB_COLORS[Math.floor(rng()*4)], p:rng()*6.28});
+
+/* ============================================================
+   5. 动态状态：纸鸟、气泡、粒子、小游戏
+============================================================ */
+const bird = { x:820, y:885, from:{x:820,y:885}, to:{x:820,y:885}, ctrl:{x:820,y:820}, t:1, dur:1000, fly:false, dir:1, onArrive:null };
+let bubble = null;
+let hoverSid = null;
+let dragFerris = null;
+let pointerNDC = { x:820, y:600 };
+let busy = false, autoRunning = false;
+let ghostMode = false, autoGhostOn = false;
+let ghostGame = { light:{x:1380,y:640}, progress:0, resolve:null, autoResolve:null };
+let trailAcc = 0;
+let pops = [], sparkles = [], ripples = [], notes = [], fwSparks = [];
+let fireworksQueue = [];
+
+function easeInOut(t){ return t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2,2)/2; }
+function moodColor(){ return state.day.mood < 40 ? '#9db4ff' : (state.day.mood < 70 ? '#9fe8ff' : '#ffd98a'); }
+
+function flyTo(x, y, dur=1000, onArrive=null){
+  return new Promise(res => {
+    bird.from = {x:bird.x, y:bird.y};
+    bird.to = {x, y};
+    bird.ctrl = {x:(bird.from.x+x)/2, y:Math.min(bird.from.y, y) - 80};
+    bird.t = 0; bird.dur = Math.max(220, dur); bird.fly = true;
+    bird.dir = x >= bird.from.x ? 1 : -1;
+    bird.onArrive = () => { if(onArrive) onArrive(); res(); };
+  });
+}
+function spawnSparkle(x, y, opt){
+  opt = opt || {};
+  sparkles.push({ x, y, vx: opt.vx !== undefined ? opt.vx : rnd(-10,10), vy: opt.vy !== undefined ? opt.vy : rnd(-6,16),
+    life:1, decay: opt.decay || rnd(0.7,1.3), size: opt.size || rnd(1.2,3.2), color: opt.color || moodColor() });
+}
+function addRipple(x, y, big){
+  ripples.push({ x, y, r: big?10:6, max: big?86:52, life:1, decay: big?0.75:1.15 });
+}
+function spawnPopcorn(n){
+  for(let i=0;i<(n||26);i++){
+    pops.push({ x:1105+rnd(-26,26), y:668, vx:rnd(-95,95), vy:rnd(-230,-90), life:1, decay:rnd(0.55,0.95), r:rnd(2.6,5.6) });
+  }
+}
+function spawnFirework(x, y, color){
+  const n = 34;
+  for(let i=0;i<n;i++){
+    const a = (i/n)*Math.PI*2 + rnd(-0.01,0.01), sp = rnd(60,170);
+    fwSparks.push({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, decay:rnd(0.5,0.9), color: color || pick(['#ffd98a','#ff9ab5','#9fe8ff','#b8ffcf','#c3b0ff']), size:rnd(1.6,3.2) });
+  }
+}
+function launchFireworks(){
+  const cols = ['#ffd98a','#ff9ab5','#9fe8ff','#c3b0ff','#b8ffcf'];
+  for(let i=0;i<4;i++){
+    setTimeout(()=>{
+      const x = rnd(560, 1180), y = rnd(120, 330);
+      spawnFirework(x, y, cols[i%cols.length]);
+      spawnFirework(x+rnd(-60,60), y+rnd(-30,30), pick(cols));
+      beep(880 - i*70, 0.25, 'triangle', 0.025);
+    }, i*380);
+  }
+}
+
+/* ============================================================
+   6. 音效（WebAudio 小合成器）
+============================================================ */
+let actx = null;
+function beep(freq, dur, type, gain){
+  if(!state.soundOn) return;
+  try{
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if(actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain || 0.04, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + (dur || 0.15));
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + (dur || 0.15) + 0.02);
+  }catch(e){}
+}
+function chime(){
+  const notes = [523.25, 587.33, 659.25, 783.99, 880];
+  const f = pick(notes);
+  beep(f, 0.18, 'sine', 0.035);
+  setTimeout(()=>beep(f*1.5, 0.22, 'sine', 0.022), 90);
+}
+
+/* ============================================================
+   7. 气泡与提示
+============================================================ */
+function showBubble(anchor, speaker, text, dur){
+  const d = dur || clamp(3200 + text.length*55, 3600, 7600);
+  bubble = { x:anchor.x, y:anchor.y, speaker, text, born: performance.now(), dur:d };
+}
+function wrapText(text, maxW){
+  ctx.save(); ctx.font = '500 20px ' + SANS;
+  const lines = []; let line = '';
+  for(const ch of text){
+    if(ch === '\n'){ lines.push(line); line = ''; continue; }
+    if(ctx.measureText(line + ch).width > maxW && line){ lines.push(line); line = ch; }
+    else line += ch;
+  }
+  if(line) lines.push(line);
+  ctx.restore();
+  return lines;
+}
+function drawBubble(now){
+  if(!bubble) return;
+  const age = (now - bubble.born) / 1000, dur = bubble.dur / 1000;
+  if(age > dur){ bubble = null; return; }
+  if(age < 0) return;
+  const a = clamp(Math.min(1, age/0.25) * Math.min(1, (dur-age)/0.45), 0, 1);
+  ctx.save();
+  ctx.globalAlpha = a;
+  const font = '500 20px ' + SANS;
+  ctx.font = font;
+  const lines = wrapText(bubble.text, 300);
+  const lh = 29, padX = 18, padY = 13, nameH = 20;
+  let tw = 0; for(const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+  const bw = clamp(tw + padX*2, 150, 344);
+  const bh = padY*2 + nameH + lines.length*lh - 4;
+  let bx = clamp(bubble.x - bw/2, 16, W - bw - 16);
+  let by = bubble.y - bh - 26;
+  let below = false;
+  if(by < 12){ by = bubble.y + 34; below = true; }
+  const ax = clamp(bubble.x, bx + 26, bx + bw - 26), ay = bubble.y;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+  ctx.fillStyle = 'rgba(255,248,235,0.97)';
+  rr(bx, by, bw, bh, 16); ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(217,160,90,0.55)'; ctx.lineWidth = 1.5; rr(bx, by, bw, bh, 16); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,248,235,0.97)';
+  ctx.beginPath();
+  if(!below){ ctx.moveTo(ax-9, by+bh-1); ctx.lineTo(ax, ay); ctx.lineTo(ax+9, by+bh-1); }
+  else { ctx.moveTo(ax-9, by+1); ctx.lineTo(ax, ay); ctx.lineTo(ax+9, by+1); }
+  ctx.closePath(); ctx.fill();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#b06a2c'; ctx.font = '700 13px ' + SANS;
+  ctx.fillText(bubble.speaker, bx + padX, by + padY + 12);
+  ctx.fillStyle = '#382824'; ctx.font = font;
+  for(let i=0;i<lines.length;i++) ctx.fillText(lines[i], bx + padX, by + padY + nameH + lh - 3 + i*lh);
+  ctx.restore();
+}
+
+/* ============================================================
+   8. 画布绘制小工具
+============================================================ */
+function rr(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+function drawGlow(x,y,color,r,alpha){
+  alpha = alpha === undefined ? 1 : alpha;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(x,y,0,x,y,r*3.4);
+  g.addColorStop(0, hexA(color, 0.85*alpha));
+  g.addColorStop(0.35, hexA(color, 0.32*alpha));
+  g.addColorStop(1, hexA(color, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,y,r*3.4,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = hexA('#fffbe8', 0.92*alpha);
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawStar(cx,cy,R,color){
+  ctx.save(); ctx.translate(cx,cy); ctx.beginPath();
+  for(let i=0;i<10;i++){
+    const r = i%2===0 ? R : R*0.45, a = -Math.PI/2 + i*Math.PI/5;
+    if(i===0) ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r); else ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+  }
+  ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.restore();
+}
+
+/* ============================================================
+   9. 场景绘制：天空、远景、地面
+============================================================ */
+function drawSky(t){
+  const dk = darkness();
+  const g = ctx.createLinearGradient(0,0,0,730);
+  g.addColorStop(0,'#05081f'); g.addColorStop(0.3,'#0f1238'); g.addColorStop(0.56,'#2c2058');
+  g.addColorStop(0.78,'#6d3a6b'); g.addColorStop(0.93,'#b85a73'); g.addColorStop(1,'#e79a6c');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,730);
+  const hg = ctx.createRadialGradient(720,712,20,720,712,580);
+  hg.addColorStop(0,'rgba(255,170,120,0.22)'); hg.addColorStop(1,'rgba(255,170,120,0)');
+  ctx.fillStyle = hg; ctx.fillRect(0,140,W,600);
+  if(dk > 0){ ctx.fillStyle = 'rgba(4,6,26,' + (0.42*dk) + ')'; ctx.fillRect(0,0,W,730); }
+}
+function drawStars(t){
+  for(const s of stars){
+    const a = 0.35 + 0.6*(0.5 + 0.5*Math.sin(t*s.s + s.p));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#fdf2d0';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // 流星（流星雨天气更多）
+  const count = weather.id === 'meteor' ? 3 : 1;
+  for(let k=0;k<count;k++){
+    const ph = ((t*(0.16 + k*0.05) + k*0.37) % 1);
+    const span = weather.id === 'meteor' ? 0.2 : 0.1;
+    if(ph < span){
+      const u = ph/span;
+      const x0 = 160 + k*430 + (k%2)*160, y0 = 70 + k*65;
+      const x = x0 + u*300, y = y0 + u*150;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,244,210,' + (0.8*(1-u)) + ')';
+      ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x-58, y-29); ctx.lineTo(x, y); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+function drawMoon(t){
+  const mx = 1195, my = 148;
+  const halo = ctx.createRadialGradient(mx,my,10,mx,my,140);
+  halo.addColorStop(0,'rgba(255,240,200,0.26)'); halo.addColorStop(1,'rgba(255,240,200,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(mx,my,140,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#fff3d1'; ctx.beginPath(); ctx.arc(mx,my,44,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(205,185,160,0.35)';
+  ctx.beginPath(); ctx.arc(mx-12,my-8,8,0,Math.PI*2); ctx.arc(mx+15,my+9,5,0,Math.PI*2); ctx.arc(mx-5,my+18,4,0,Math.PI*2); ctx.fill();
+}
+function drawClouds(t){
+  for(const c of clouds){
+    const x = ((c.x + t*c.s) % (W + 520)) - 260;
+    ctx.save(); ctx.translate(x, c.y); ctx.scale(1, 0.36);
+    const g = ctx.createRadialGradient(0,0,8,0,0,c.w*0.55);
+    g.addColorStop(0,'rgba(214,196,244,' + c.a + ')'); g.addColorStop(1,'rgba(214,196,244,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,c.w*0.55,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+}
+function drawSkyline(){
+  ctx.fillStyle = '#131940';
+  ctx.beginPath(); ctx.moveTo(0,672);
+  ctx.quadraticCurveTo(260,604,520,656); ctx.quadraticCurveTo(800,592,1080,650);
+  ctx.quadraticCurveTo(1360,602,1600,656); ctx.lineTo(1600,730); ctx.lineTo(0,730); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#0d1030';
+  for(const b of buildings) ctx.fillRect(b.x, 672 - b.h, b.w, b.h + 30);
+  ctx.fillStyle = 'rgba(255,214,140,0.72)';
+  for(const b of buildings){
+    for(const w of b.wins) ctx.fillRect(b.x + w[0], 672 - b.h + w[1], 3.2, 4.5);
+  }
+}
+function drawGround(t){
+  ctx.fillStyle = '#0f1636';
+  ctx.beginPath(); ctx.moveTo(0,700); ctx.quadraticCurveTo(380,655,780,692);
+  ctx.quadraticCurveTo(1180,725,1600,678); ctx.lineTo(1600,H); ctx.lineTo(0,H); ctx.closePath(); ctx.fill();
+  const g = ctx.createLinearGradient(0,680,0,H);
+  g.addColorStop(0,'#1b2649'); g.addColorStop(0.35,'#101a37'); g.addColorStop(1,'#060b1a');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(0,745); ctx.quadraticCurveTo(420,700,820,738);
+  ctx.quadraticCurveTo(1220,768,1600,722); ctx.lineTo(1600,H); ctx.lineTo(0,H); ctx.closePath(); ctx.fill();
+  // 小路
+  ctx.save(); ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,214,150,0.085)'; ctx.lineWidth = 92;
+  ctx.beginPath(); ctx.moveTo(30,925);
+  ctx.bezierCurveTo(340,842,540,935,820,895); ctx.bezierCurveTo(1080,858,1260,945,1575,880); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,224,170,0.15)'; ctx.lineWidth = 2.5;
+  ctx.setLineDash([12,20]); ctx.lineDashOffset = -t*22;
+  ctx.beginPath(); ctx.moveTo(30,925);
+  ctx.bezierCurveTo(340,842,540,935,820,895); ctx.bezierCurveTo(1080,858,1260,945,1575,880); ctx.stroke();
+  ctx.restore();
+  // 草丛微光
+  for(const s of specks){
+    ctx.globalAlpha = Math.max(0, 0.2 + 0.22*Math.sin(t*1.5 + s.p));
+    ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+const GARLANDS = [
+  {a:{x:60,y:560},   b:{x:215,y:522}, sag:22, n:4},
+  {a:{x:255,y:518},  b:{x:700,y:548}, sag:62, n:10},
+  {a:{x:960,y:546},  b:{x:1284,y:486}, sag:54, n:9},
+  {a:{x:1472,y:522}, b:{x:1600,y:562}, sag:22, n:4}
+];
+function qPoint(a,c,b,u){
+  const m = 1-u;
+  return { x:m*m*a.x + 2*m*u*c.x + u*u*b.x, y:m*m*a.y + 2*m*u*c.y + u*u*b.y };
+}
+function drawGarlands(t){
+  for(const g of GARLANDS){
+    const ctrl = { x:(g.a.x+g.b.x)/2, y:(g.a.y+g.b.y)/2 + g.sag*2 };
+    ctx.strokeStyle = 'rgba(12,10,34,0.9)'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(g.a.x,g.a.y); ctx.quadraticCurveTo(ctrl.x,ctrl.y,g.b.x,g.b.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,230,180,0.2)'; ctx.lineWidth = 1.2; ctx.stroke();
+    for(let i=1;i<=g.n;i++){
+      const p = qPoint(g.a, ctrl, g.b, i/(g.n+1));
+      const col = BULB_COLORS[i % 4];
+      const tw = 0.62 + 0.38*Math.sin(t*2.6 + i*1.3 + g.a.x*0.01);
+      drawGlow(p.x, p.y+4, col, 3.4, tw);
+    }
+  }
+}
+
+/* ============================================================
+   10. 场景绘制：设施与 NPC
+============================================================ */
+function drawFerris(t){
+  const cx = F.cx, cy = F.cy, r = F.r;
+  const g = ctx.createRadialGradient(cx,cy,20,cx,cy,r+130);
+  g.addColorStop(0,'rgba(120,180,255,0.15)'); g.addColorStop(1,'rgba(120,180,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,r+130,0,Math.PI*2); ctx.fill();
+  // 支架
+  ctx.strokeStyle = '#3a3f73'; ctx.lineWidth = 12; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx-96,712); ctx.lineTo(cx,cy); ctx.moveTo(cx+96,712); ctx.lineTo(cx,cy); ctx.stroke();
+  ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx-54,628); ctx.lineTo(cx+54,628); ctx.stroke();
+  // 轮盘
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(F.angle);
+  ctx.strokeStyle = 'rgba(255,236,200,0.34)'; ctx.lineWidth = 2.2;
+  for(let i=0;i<12;i++){
+    const a = i*Math.PI/6;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(Math.cos(a)*(r-8), Math.sin(a)*(r-8)); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,230,185,0.85)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,230,185,0.32)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,0,r-16,0,Math.PI*2); ctx.stroke();
+  for(let i=0;i<28;i++){
+    const a = i*Math.PI*2/28;
+    const tw = 0.6 + 0.4*Math.sin(t*3 + i*1.7);
+    drawGlow(Math.cos(a)*r, Math.sin(a)*r, BULB_COLORS[i%4], 4.2, tw);
+  }
+  ctx.restore();
+  // 轮轴
+  ctx.fillStyle = '#ffd98a'; ctx.beginPath(); ctx.arc(cx,cy,15,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.arc(cx-4,cy-4,5,0,Math.PI*2); ctx.fill();
+  // 吊舱
+  for(let i=0;i<8;i++){
+    const a = F.angle + i*Math.PI*2/8;
+    const px = cx + Math.cos(a)*r, py = cy + Math.sin(a)*r;
+    const col = CABIN_COLORS[i%5];
+    ctx.strokeStyle = 'rgba(255,236,200,0.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(px,py+14); ctx.stroke();
+    ctx.save(); ctx.translate(px, py+14); ctx.rotate(Math.sin(t*1.6 + i)*0.05);
+    drawGlow(0, 22, col, 10, 0.28);
+    ctx.fillStyle = col; rr(-24,0,48,35,11); ctx.fill();
+    ctx.fillStyle = 'rgba(255,232,170,0.92)'; rr(-15,7,30,17,6); ctx.fill();
+    ctx.strokeStyle = 'rgba(30,24,60,0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0,7); ctx.lineTo(0,24); ctx.moveTo(-15,15.5); ctx.lineTo(15,15.5); ctx.stroke();
+    ctx.restore();
+  }
+  drawStar(cx, cy-r-16, 11, '#ffe8a8');
+  // 阿轮（熊）
+  drawAlun(t);
+}
+function drawAlun(t){
+  const x = 614, y = 690, bob = Math.sin(t*1.2)*1.5;
+  ctx.save(); ctx.translate(x, y+bob);
+  ctx.fillStyle = '#a8764f'; ctx.beginPath(); ctx.ellipse(0,2,21,24,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-15,-18,8,0,Math.PI*2); ctx.arc(15,-18,8,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#c99468'; ctx.beginPath(); ctx.arc(0,-24,17,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#f1d9b8'; ctx.beginPath(); ctx.ellipse(0,-19,8,6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#2e2030'; ctx.beginPath(); ctx.arc(-6,-27,2,0,Math.PI*2); ctx.arc(6,-27,2,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#3a2a2a'; ctx.beginPath(); ctx.arc(0,-21,2.2,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawCarousel(t){
+  const cx = C.cx, cy = C.baseY, apexY = C.topY, rb = C.roofBottom, half = C.half;
+  const g = ctx.createRadialGradient(cx,530,20,cx,530,260);
+  g.addColorStop(0,'rgba(255,170,200,0.17)'); g.addColorStop(1,'rgba(255,170,200,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,530,260,0,Math.PI*2); ctx.fill();
+  // 中柱
+  ctx.fillStyle = '#caa76a'; ctx.fillRect(cx-5, apexY, 10, cy-apexY-10);
+  // 顶棚
+  const wedges = 8;
+  for(let i=0;i<wedges;i++){
+    const x0 = cx-half + (i/wedges)*half*2, x1 = cx-half + ((i+1)/wedges)*half*2;
+    ctx.beginPath(); ctx.moveTo(cx, apexY); ctx.lineTo(x0, rb);
+    ctx.quadraticCurveTo((x0+x1)/2, rb + 14 + (i%2?5:0), x1, rb);
+    ctx.closePath();
+    ctx.fillStyle = i%2 ? '#e86a8a' : '#ffe6c4'; ctx.fill();
+    ctx.strokeStyle = 'rgba(60,30,70,0.22)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  for(let i=0;i<=wedges;i++){
+    const x = cx-half + (i/wedges)*half*2;
+    ctx.fillStyle = i%2 ? '#ffd8a8' : '#ff9ab5';
+    ctx.beginPath(); ctx.arc(x, rb+2, 11, 0, Math.PI); ctx.fill();
+  }
+  for(let i=1;i<wedges;i++){
+    const x = cx-half + (i/wedges)*half*2;
+    drawGlow(x, rb+6, BULB_COLORS[i%4], 3.6, 0.65 + 0.35*Math.sin(t*3 + i));
+  }
+  drawStar(cx, apexY-12, 12, '#ffe8a8');
+  drawGlow(cx, apexY-10, '#ffd98a', 5, 0.75 + 0.25*Math.sin(t*2.5));
+  // 平台
+  ctx.fillStyle = 'rgba(30,24,64,0.9)';
+  ctx.beginPath(); ctx.ellipse(cx, cy, 196, 54, 0, 0, Math.PI*2); ctx.fill();
+  ctx.save(); ctx.globalAlpha = 0.5; ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(cx, cy, 196, 54, 0, 0, Math.PI*2); ctx.stroke(); ctx.restore();
+  // 木马
+  const horses = [];
+  for(let i=0;i<6;i++){ const a = C.angle + i*Math.PI/3; horses.push({i, a, depth:Math.cos(a)}); }
+  horses.sort((p,q)=>p.depth - q.depth);
+  for(const h of horses){
+    const x = cx + Math.sin(h.a)*150;
+    const y = cy + Math.cos(h.a)*44;
+    const sc = 0.72 + 0.34*(h.depth+1)/2;
+    const bob = Math.sin(t*4 + h.i*1.3)*7;
+    ctx.strokeStyle = 'rgba(255,220,160,0.45)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, y-116); ctx.lineTo(x, y-14); ctx.stroke();
+    drawHorse(x, y-62+bob, sc, HORSE_COLORS[h.i%HORSE_COLORS.length], t, h.i);
+  }
+  // 平台前沿灯
+  for(let i=0;i<10;i++){
+    const a = i*Math.PI/5 + 0.2;
+    if(Math.sin(a) > 0.05){
+      const bx = cx + Math.cos(a)*192, by = cy + Math.sin(a)*52;
+      drawGlow(bx, by, BULB_COLORS[i%4], 2.8, 0.55 + 0.35*Math.sin(t*3 + i));
+    }
+  }
+}
+function drawHorse(x,y,sc,color,t,i){
+  ctx.save(); ctx.translate(x,y); ctx.scale(sc,sc);
+  ctx.strokeStyle = color; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-24,-4); ctx.quadraticCurveTo(-40,-8+Math.sin(t*4+i)*4,-36,10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-12,6); ctx.lineTo(-16+Math.sin(t*4+i)*4,28);
+  ctx.moveTo(14,6); ctx.lineTo(18-Math.sin(t*4+i)*4,28); ctx.stroke();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(0,0,28,15,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(12,-8); ctx.lineTo(28,-34); ctx.lineTo(46,-30); ctx.lineTo(50,-18); ctx.lineTo(32,-14); ctx.lineTo(22,4); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(30,-32); ctx.lineTo(34,-44); ctx.lineTo(40,-32); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,240,210,0.88)'; ctx.beginPath(); ctx.ellipse(-2,-10,12,6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#e8507a'; ctx.beginPath(); ctx.ellipse(-2,-10,7,3.4,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#2a1a2a'; ctx.beginPath(); ctx.arc(40,-25,1.6,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,220,0.75)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(22,-22); ctx.quadraticCurveTo(12,-26+Math.sin(t*5+i)*3,6,-33); ctx.stroke();
+  ctx.restore();
+}
+
+function drawWindow(x,y,w,h,fill){
+  ctx.fillStyle = 'rgba(20,14,44,0.9)'; rr(x-3,y-3,w+6,h+6,6); ctx.fill();
+  ctx.fillStyle = fill; rr(x,y,w,h,4); ctx.fill();
+  ctx.strokeStyle = 'rgba(20,14,44,0.85)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(x+w/2, y); ctx.lineTo(x+w/2, y+h);
+  ctx.moveTo(x, y+h*0.42); ctx.lineTo(x+w, y+h*0.42); ctx.stroke();
+}
+function drawGhostHouse(t){
+  const bx = 1240, by = 712, bw = 300, bh = 190;
+  const g = ctx.createRadialGradient(bx+bw/2, by-bh/2, 20, bx+bw/2, by-bh/2, 270);
+  g.addColorStop(0,'rgba(150,110,255,0.17)'); g.addColorStop(1,'rgba(150,110,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx+bw/2, by-bh/2, 270, 0, Math.PI*2); ctx.fill();
+  // 主体
+  ctx.fillStyle = '#221a44';
+  ctx.beginPath(); ctx.moveTo(bx+10,by); ctx.lineTo(bx+22,by-bh); ctx.lineTo(bx+bw-20,by-bh+6); ctx.lineTo(bx+bw,by); ctx.closePath(); ctx.fill();
+  // 歪屋顶
+  ctx.fillStyle = '#3a265c';
+  ctx.beginPath(); ctx.moveTo(bx-12,by-bh+10); ctx.lineTo(bx+58,by-bh-96); ctx.lineTo(bx+120,by-bh+2);
+  ctx.lineTo(bx+178,by-bh-92); ctx.lineTo(bx+bw+12,by-bh+12); ctx.lineTo(bx+bw-10,by-bh+24); ctx.lineTo(bx+20,by-bh+20); ctx.closePath(); ctx.fill();
+  // 歪塔
+  ctx.fillStyle = '#2b204f';
+  ctx.beginPath(); ctx.moveTo(bx+30,by-bh+8); ctx.lineTo(bx+42,by-bh-146); ctx.lineTo(bx+92,by-bh-146); ctx.lineTo(bx+100,by-bh+4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#3a265c';
+  ctx.beginPath(); ctx.moveTo(bx+34,by-bh-144); ctx.lineTo(bx+67,by-bh-192); ctx.lineTo(bx+100,by-bh-144); ctx.closePath(); ctx.fill();
+  drawWindow(bx+54, by-bh-118, 26, 30, 'rgba(190,255,170,0.85)');
+  const flick = 0.75 + 0.25*Math.sin(t*5.5) * (Math.sin(t*23) > 0.6 ? 0.4 : 1);
+  drawWindow(bx+140, by-bh+56, 34, 44, 'rgba(190,255,170,' + (0.55 + 0.3*flick) + ')');
+  drawWindow(bx+216, by-bh+62, 30, 38, 'rgba(255,190,120,0.7)');
+  // 门洞
+  ctx.fillStyle = '#0b0a1e';
+  ctx.beginPath(); ctx.moveTo(1292,by); ctx.lineTo(1292,by-60); ctx.quadraticCurveTo(1318,by-94,1344,by-60); ctx.lineTo(1344,by); ctx.closePath(); ctx.fill();
+  drawGlow(1318, by-62, '#b8ffd0', 3, 0.75);
+  // 门牌
+  ctx.save(); ctx.fillStyle = 'rgba(255,235,200,0.72)'; ctx.font = '700 21px ' + SERIF;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('鬼 屋', bx+188, by-bh+36); ctx.restore();
+  drawXiaodeng(t);
+}
+function drawXiaodeng(t){
+  const bob = Math.sin(t*2.4)*5;
+  const x = ghostPos.x, y = ghostPos.y + bob;
+  drawGlow(x, y, '#c8ffe0', 9, 0.42 + 0.18*Math.sin(t*3));
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(225,255,238,0.84)';
+  ctx.beginPath(); ctx.moveTo(0,-30);
+  ctx.bezierCurveTo(26,-28,28,2,20,20); ctx.quadraticCurveTo(10,30,6,18);
+  ctx.quadraticCurveTo(0,34,-6,20); ctx.quadraticCurveTo(-12,32,-18,20);
+  ctx.bezierCurveTo(-28,2,-26,-28,0,-30); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#1c2440';
+  ctx.beginPath(); ctx.ellipse(-8,-6,3.2,4.6,0,0,Math.PI*2); ctx.ellipse(8,-6,3.2,4.6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,150,170,0.5)';
+  ctx.beginPath(); ctx.arc(-14,2,4,0,Math.PI*2); ctx.arc(14,2,4,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = 'rgba(225,255,238,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(22,0); ctx.lineTo(36,6); ctx.stroke();
+  drawGlow(41, 8, '#ffd98a', 4, 0.85);
+  ctx.restore();
+}
+
+function drawTicketBooth(t){
+  const x = 112, w = 196, y = 612, h = 150;
+  const cx = x + w/2;
+  const g = ctx.createRadialGradient(cx, y+40, 10, cx, y+40, 220);
+  g.addColorStop(0,'rgba(255,196,120,0.22)'); g.addColorStop(1,'rgba(255,196,120,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, y+40, 220, 0, Math.PI*2); ctx.fill();
+  // 亭身
+  ctx.fillStyle = '#5a3c53'; rr(x, y, w, h, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,170,0.16)'; ctx.lineWidth = 2;
+  for(let i=1;i<4;i++){ ctx.beginPath(); ctx.moveTo(x+i*w/4, y+8); ctx.lineTo(x+i*w/4, y+h-8); ctx.stroke(); }
+  // 窗口
+  ctx.fillStyle = '#ffd89a'; rr(x+22, y+16, w-44, 78, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(255,248,224,0.5)'; rr(x+22, y+16, w-44, 28, 8); ctx.fill();
+  // 票根先生（猫）
+  const cxp = cx, cyp = y+54;
+  ctx.fillStyle = '#f4e3c8'; ctx.beginPath(); ctx.ellipse(cxp, cyp+38, 44, 22, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cxp, cyp, 26, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cxp-24,cyp-10); ctx.lineTo(cxp-28,cyp-34); ctx.lineTo(cxp-6,cyp-22); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cxp+24,cyp-10); ctx.lineTo(cxp+28,cyp-34); ctx.lineTo(cxp+6,cyp-22); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#3a2f4f'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(cxp-11,cyp-2,9,0,Math.PI*2); ctx.arc(cxp+11,cyp-2,9,0,Math.PI*2);
+  ctx.moveTo(cxp-2,cyp-2); ctx.lineTo(cxp+2,cyp-2); ctx.stroke();
+  ctx.fillStyle = '#3a2f4f';
+  ctx.beginPath(); ctx.arc(cxp-11,cyp-2,2.2,0,Math.PI*2); ctx.arc(cxp+11,cyp-2,2.2,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#e8878a'; ctx.beginPath(); ctx.moveTo(cxp,cyp+4); ctx.lineTo(cxp-3,cyp+8); ctx.lineTo(cxp+3,cyp+8); ctx.closePath(); ctx.fill();
+  // 柜台
+  ctx.fillStyle = '#7a5265'; rr(x-10, y+h-46, w+20, 42, 8); ctx.fill();
+  // 招牌
+  ctx.fillStyle = '#2a1c3d'; rr(cx-52, y-108, 104, 34, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,138,0.8)'; ctx.lineWidth = 2; rr(cx-52, y-108, 104, 34, 8); ctx.stroke();
+  ctx.save(); ctx.fillStyle = '#ffe1a3'; ctx.font = '700 22px ' + SERIF;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('售票亭', cx, y-90); ctx.restore();
+  // 雨棚
+  ctx.fillStyle = '#3b2a4d';
+  ctx.beginPath(); ctx.moveTo(x-18,y-2); ctx.lineTo(x+22,y-64); ctx.lineTo(x+w-22,y-64); ctx.lineTo(x+w+18,y-2); ctx.closePath(); ctx.fill();
+  const sx0 = x-20, sx1 = x+w+20, n = 6;
+  for(let i=0;i<n;i++){
+    const x0 = sx0 + (sx1-sx0)*i/n, x1 = sx0 + (sx1-sx0)*(i+1)/n;
+    ctx.fillStyle = i%2 ? '#ffd98a' : '#ff8fa8';
+    ctx.beginPath(); ctx.moveTo(x0, y-40); ctx.lineTo(x1, y-40); ctx.lineTo(x1-4, y-6); ctx.lineTo(x0+4, y-6); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc((x0+x1)/2, y-4, (x1-x0)/2 - 2, 0, Math.PI); ctx.fill();
+  }
+  drawGlow(x+14, y-72, '#ffd98a', 5, 0.75 + 0.25*Math.sin(t*2.2));
+}
+
+function drawPopPile(cx, cy, t){
+  const pts = [[-28,4],[-16,-2],[-2,3],[12,-3],[26,2],[-20,12],[-6,10],[8,11],[20,12],[0,-8],[-10,-4],[14,-7]];
+  for(let i=0;i<pts.length;i++){
+    const jig = Math.sin(t*5 + i)*0.8;
+    ctx.fillStyle = i%3===0 ? '#fff6dc' : '#ffe9b0';
+    ctx.beginPath(); ctx.arc(cx+pts[i][0], cy+pts[i][1]+jig, 6.4, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawPopcornCart(t){
+  const cx = 1105, base = 712;
+  const g = ctx.createRadialGradient(cx, base-70, 10, cx, base-70, 170);
+  g.addColorStop(0,'rgba(255,170,140,0.2)'); g.addColorStop(1,'rgba(255,170,140,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, base-70, 170, 0, Math.PI*2); ctx.fill();
+  // 轮子
+  ctx.fillStyle = '#2a1d40'; ctx.beginPath(); ctx.arc(cx-50, base-8, 22, 0, Math.PI*2); ctx.arc(cx+50, base-8, 22, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx-50, base-8, 22, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx+50, base-8, 22, 0, Math.PI*2); ctx.stroke();
+  // 车身
+  ctx.fillStyle = '#d6455f'; rr(cx-78, base-88, 156, 72, 10); ctx.fill();
+  ctx.save(); rr(cx-78, base-88, 156, 72, 10); ctx.clip();
+  ctx.fillStyle = '#ffe6c4';
+  for(let i=0;i<5;i++) ctx.fillRect(cx-78 + i*30 + 9, base-88, 12, 72);
+  ctx.restore();
+  // 台沿
+  ctx.fillStyle = '#ffe6c4'; rr(cx-86, base-96, 172, 12, 6); ctx.fill();
+  // 玻璃柜
+  ctx.fillStyle = 'rgba(255,240,210,0.16)'; rr(cx-48, base-152, 96, 58, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,230,180,0.7)'; ctx.lineWidth = 2.5; rr(cx-48, base-152, 96, 58, 6); ctx.stroke();
+  drawPopPile(cx-4, base-112, t);
+  // 砰先生
+  const nx = cx + 82, ny = base - 110, bob = Math.sin(t*2)*3;
+  ctx.save(); ctx.translate(nx, ny+bob);
+  ctx.fillStyle = '#ffe6c4';
+  ctx.beginPath(); ctx.moveTo(-20,-22); ctx.lineTo(20,-22); ctx.lineTo(13,26); ctx.lineTo(-13,26); ctx.closePath(); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(-20,-22); ctx.lineTo(20,-22); ctx.lineTo(13,26); ctx.lineTo(-13,26); ctx.closePath(); ctx.clip();
+  ctx.fillStyle = '#e8506e';
+  for(let i=-2;i<=2;i+=2){
+    ctx.beginPath(); ctx.moveTo(i*9-3,-22); ctx.lineTo(i*9+4,-22); ctx.lineTo(i*9+3,26); ctx.lineTo(i*9-4,26); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  // 爆米花头发
+  ctx.fillStyle = '#fff3d0';
+  for(const p of [[-10,-28,9],[0,-33,11],[10,-28,9],[0,-25,8]]){ ctx.beginPath(); ctx.arc(p[0],p[1],p[2],0,Math.PI*2); ctx.fill(); }
+  // 脸
+  ctx.fillStyle = '#3a2440'; ctx.beginPath(); ctx.arc(-7,-4,2.4,0,Math.PI*2); ctx.arc(7,-4,2.4,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#3a2440'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,2,6,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
+  // 领结
+  ctx.fillStyle = '#ffd98a';
+  ctx.beginPath(); ctx.moveTo(0,14); ctx.lineTo(-10,8); ctx.lineTo(-10,20); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0,14); ctx.lineTo(10,8); ctx.lineTo(10,20); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // 小招牌
+  ctx.save(); ctx.fillStyle = 'rgba(255,225,170,0.85)'; ctx.font = '700 20px ' + SERIF;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('爆米花', cx-14, base-162); ctx.restore();
+}
+
+function drawWishPool(t){
+  const cx = 1330, cy = 862, rx = 160, ry = 44;
+  const g = ctx.createRadialGradient(cx,cy,10,cx,cy,240);
+  g.addColorStop(0,'rgba(120,220,255,0.16)'); g.addColorStop(1,'rgba(120,220,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,240,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#4b4a86'; ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,230,190,0.35)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(cx,cy,rx-8,ry-8,0,0,Math.PI*2); ctx.stroke();
+  const wg = ctx.createLinearGradient(cx,cy-ry,cx,cy+ry);
+  wg.addColorStop(0,'#2f6f9e'); wg.addColorStop(1,'#102a55');
+  ctx.fillStyle = wg;
+  ctx.beginPath(); ctx.ellipse(cx,cy,rx-8,ry-8,0,0,Math.PI*2); ctx.fill();
+  for(let i=0;i<14;i++){
+    const a = t*0.6 + i*2.4;
+    const k = 0.25 + 0.6*((i*37)%10)/10;
+    const gx = cx + Math.cos(a+i)*rx*0.56*k, gy = cy + Math.sin(a*1.3+i)*ry*0.5*k;
+    drawGlow(gx, gy, BULB_COLORS[i%4], 1.6, 0.45 + 0.3*Math.sin(t*2+i));
+  }
+  // 喷泉
+  ctx.strokeStyle = 'rgba(180,235,255,0.32)'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx,cy-6); ctx.quadraticCurveTo(cx-40,cy-92,cx-72,cy-10);
+  ctx.moveTo(cx,cy-6); ctx.quadraticCurveTo(cx+40,cy-92,cx+72,cy-10); ctx.stroke();
+  for(let i=0;i<6;i++){
+    const ph = (t*0.9 + i/6) % 1;
+    const dx = cx + (i%2 ? 1 : -1)*(28 + ph*62);
+    const dy = cy - 22 - Math.sin(ph*Math.PI)*64;
+    drawGlow(dx, dy, '#bfeaff', 1.8, 0.65*(1-ph) + 0.15);
+  }
+  for(const r of ripples){
+    ctx.strokeStyle = 'rgba(200,240,255,' + (0.55*r.life) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r*0.38, 0, 0, Math.PI*2); ctx.stroke();
+  }
+}
+
+/* ----- 花车巡游 ----- */
+function updateParade(dt){
+  const active = state.clock >= 22*60 && state.clock < 23*60 && !state.day.closed;
+  if(!active){ parade.x = null; parade.y = null; return; }
+  parade.t = (parade.t + dt*0.052) % 1;
+  const pts = PARADE_PTS;
+  const f = parade.t * (pts.length - 1);
+  const i = Math.min(pts.length - 2, Math.floor(f));
+  const u0 = f - i, u = u0*u0*(3 - 2*u0);
+  parade.x = lerp(pts[i].x, pts[i+1].x, u);
+  parade.y = lerp(pts[i].y, pts[i+1].y, u) + Math.sin(performance.now()/300)*4;
+  // 尾迹
+  if(Math.random() < dt*36) spawnSparkle(parade.x - 66 + rnd(-8,8), parade.y - 10 + rnd(-8,10), {vx:rnd(-24,-6), vy:rnd(-24,-6), size:rnd(1.4,3), decay:0.9});
+  parade.noteAcc += dt;
+  if(parade.noteAcc > 0.42){
+    parade.noteAcc = 0;
+    notes.push({ x:parade.x + rnd(-40,40), y:parade.y - 34, vy:-24, life:1, decay:0.42, sym:Math.random()<0.5 ? '♪' : '♫', color:pick(BULB_COLORS) });
+  }
+}
+function drawParade(t){
+  if(parade.x === null) return;
+  const x = parade.x, y = parade.y;
+  drawGlow(x, y-10, '#ffd98a', 16, 0.35);
+  ctx.save(); ctx.translate(x, y);
+  // 车体
+  ctx.fillStyle = '#ffcf85';
+  rr(-80,-28,160,46,20); ctx.fill();
+  ctx.fillStyle = 'rgba(60,30,60,0.28)'; rr(-70,-6,140,12,6); ctx.fill();
+  // 三个发光的窗
+  for(let i=0;i<3;i++){
+    const wx = -48 + i*36;
+    ctx.fillStyle = i===1 ? '#fff3cf' : '#ffe1a0';
+    ctx.beginPath(); ctx.arc(wx, -14, 12, Math.PI, 0); ctx.lineTo(wx+12, -4); ctx.lineTo(wx-12, -4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(40,26,50,0.55)';
+    ctx.beginPath(); ctx.arc(wx, -10, 3, 0, Math.PI*2); ctx.arc(wx, -10, 3, 0, Math.PI*2); ctx.fill();
+  }
+  // 顶棚
+  ctx.fillStyle = '#ff9ab5';
+  ctx.beginPath(); ctx.moveTo(-58,-28); ctx.quadraticCurveTo(0,-62,58,-28); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffe6c4';
+  for(let i=-2;i<=2;i+=2){ ctx.beginPath(); ctx.moveTo(i*12-5,-28); ctx.lineTo(i*12+5,-28); ctx.lineTo(i*12,-52); ctx.closePath(); ctx.fill(); }
+  // 烟囱
+  ctx.fillStyle = '#7a5ca8'; rr(-44,-46,12,20,4); ctx.fill();
+  ctx.fillStyle = 'rgba(255,240,220,0.25)';
+  ctx.beginPath(); ctx.arc(-38 + Math.sin(t*2)*4, -54 - (t*10 % 12), 5, 0, Math.PI*2); ctx.fill();
+  // 轮子
+  for(const wx of [-46, 44]){
+    ctx.fillStyle = '#2a1d40'; ctx.beginPath(); ctx.arc(wx, 20, 11, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,217,138,0.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(wx-7,20); ctx.lineTo(wx+7,20); ctx.moveTo(wx,13); ctx.lineTo(wx,27); ctx.stroke();
+  }
+  drawStar(66, -22, 9, '#fff3cf');
+  ctx.restore();
+  // 音符
+  for(const n of notes){
+    ctx.save(); ctx.globalAlpha = clamp(n.life,0,1);
+    ctx.fillStyle = n.color; ctx.font = '700 22px serif'; ctx.textAlign = 'center';
+    ctx.fillText(n.sym, n.x, n.y);
+    ctx.restore();
+  }
+}
+
+/* ----- 粒子、纸鸟、悬停 ----- */
+function drawEffects(){
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for(const p of pops){
+    ctx.globalAlpha = clamp(p.life,0,1);
+    ctx.fillStyle = '#fff1c9';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+  }
+  for(const s of sparkles){
+    ctx.globalAlpha = clamp(s.life,0,1) * 0.9;
+    const g = ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.size*3.2);
+    g.addColorStop(0, hexA(s.color, 0.9)); g.addColorStop(1, hexA(s.color, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, s.size*3.2, 0, Math.PI*2); ctx.fill();
+  }
+  for(const s of fwSparks){
+    ctx.globalAlpha = clamp(s.life,0,1);
+    ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+function drawBird(t){
+  const by = bird.y + (bird.fly ? 0 : Math.sin(t*2.2)*5);
+  const flap = bird.fly ? Math.sin(t*16)*0.9 : Math.sin(t*2.4)*0.18;
+  const aura = moodColor();
+  ctx.save(); ctx.translate(bird.x, by); ctx.scale(bird.dir, 1);
+  const g = ctx.createRadialGradient(0,0,2,0,0,48);
+  g.addColorStop(0, hexA(aura, 0.34)); g.addColorStop(1, hexA(aura, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,48,0,Math.PI*2); ctx.fill();
+  // 尾羽
+  ctx.fillStyle = '#ffeccd'; ctx.strokeStyle = 'rgba(255,217,138,0.85)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-2,0); ctx.lineTo(-26,-9); ctx.lineTo(-18,2); ctx.lineTo(-28,11); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 身体
+  ctx.fillStyle = '#fff6e4';
+  ctx.beginPath(); ctx.moveTo(24,0); ctx.lineTo(-7,-9); ctx.lineTo(-4,7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 上翼
+  const up = 30*(0.55 + 0.45*flap) + 6;
+  ctx.fillStyle = 'rgba(255,246,228,0.96)';
+  ctx.beginPath(); ctx.moveTo(-2,-4); ctx.lineTo(-16, -up); ctx.lineTo(9,-3); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 下翼
+  const dn = 22*(0.5 + 0.4*flap) + 8;
+  ctx.fillStyle = 'rgba(255,232,196,0.92)';
+  ctx.beginPath(); ctx.moveTo(-2,3); ctx.lineTo(-14, dn); ctx.lineTo(9,3); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 眼睛 + 喙
+  ctx.fillStyle = '#3a2a3a'; ctx.beginPath(); ctx.arc(10,-2,2,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#ffb35a'; ctx.beginPath(); ctx.moveTo(22,-2); ctx.lineTo(32,1); ctx.lineTo(22,4); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function drawHover(t){
+  if(!hoverSid || ghostMode || autoRunning) return;
+  const st = STATIONS[hoverSid];
+  if(!st) return;
+  const p = st.arrive;
+  ctx.save();
+  ctx.globalAlpha = 0.55 + 0.3*Math.sin(t*4);
+  ctx.strokeStyle = 'rgba(255,230,170,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(p.x, p.y, 25 + 3*Math.sin(t*4), 0, Math.PI*2); ctx.stroke();
+  ctx.restore();
+  const label = st.name + (st.npc && st.npc !== st.name ? ' · ' + st.npc : '') + (st.id === 'ferris' ? ' · 可拖动' : '');
+  ctx.save();
+  ctx.font = '600 16px ' + SANS;
+  const tw = ctx.measureText(label).width;
+  const bw = tw + 24, bh = 30;
+  const bx = clamp(st.bubble.x - bw/2, 8, W - bw - 8);
+  const by = Math.max(8, st.bubble.y - 52);
+  ctx.fillStyle = 'rgba(10,10,32,0.85)'; rr(bx, by, bw, bh, 15); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,138,0.65)'; ctx.lineWidth = 1.5; rr(bx, by, bw, bh, 15); ctx.stroke();
+  ctx.fillStyle = '#ffe6b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + bw/2, by + bh/2 + 1);
+  ctx.restore();
+}
+function drawDarkness(){
+  const lx = ghostGame.light.x, ly = ghostGame.light.y;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.arc(lx, ly, 176, 0, Math.PI*2, true);
+  ctx.fillStyle = 'rgba(3,5,18,0.84)';
+  ctx.fill('evenodd');
+  ctx.restore();
+  const g = ctx.createRadialGradient(lx,ly,10,lx,ly,186);
+  g.addColorStop(0,'rgba(255,236,170,0.32)'); g.addColorStop(0.5,'rgba(255,220,150,0.10)'); g.addColorStop(1,'rgba(255,220,150,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lx,ly,186,0,Math.PI*2); ctx.fill();
+}
+
+/* ============================================================
+   11. 天气绘制（雨、雾）
+============================================================ */
+function drawWeather(t){
+  if(weather.id === 'rain'){
+    ctx.save(); ctx.strokeStyle = 'rgba(190,228,255,0.22)'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+    for(let i=0;i<120;i++){
+      const sp = 620 + (i%5)*90;
+      const x = ((i*137 + t*sp) % (W+160)) - 80;
+      const y = ((i*89 + t*(860 + (i%7)*60)) % (H+120)) - 60;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x-7, y+20); ctx.stroke();
+    }
+    ctx.restore();
+  } else if(weather.id === 'mist'){
+    ctx.save();
+    for(let k=0;k<3;k++){
+      const y = 760 + k*70, x = ((t*(10+k*6) + k*420) % (W+600)) - 300;
+      const g = ctx.createRadialGradient(x, y, 20, x, y, 420);
+      g.addColorStop(0,'rgba(210,220,255,0.10)'); g.addColorStop(1,'rgba(210,220,255,0)');
+      ctx.fillStyle = g; ctx.save(); ctx.translate(x,y); ctx.scale(1,0.28); ctx.beginPath(); ctx.arc(0,0,420,0,Math.PI*2); ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+/* ============================================================
+   12. 更新循环
+============================================================ */
+let lastTs = 0, lastClockMin = -1;
+function update(dt, t){
+  // 园内时钟：现实 2 秒 = 园内 1 分钟
+  if(!state.day.closed){
+    state.clock += dt * 0.5;
+    if(state.clock >= 23*60){ state.clock = 23*60; closePark(); }
+  }
+  // 摩天轮 / 木马
+  F.vel += (F.base - F.vel) * Math.min(1, dt*0.9);
+  F.angle += F.vel * dt;
+  C.vel += (C.base - C.vel) * Math.min(1, dt*0.7);
+  C.angle += C.vel * dt;
+
+  // 纸鸟
+  if(bird.fly){
+    bird.t = Math.min(1, bird.t + dt*1000 / bird.dur);
+    const e = easeInOut(bird.t);
+    const m = 1 - e;
+    bird.x = m*m*bird.from.x + 2*m*e*bird.ctrl.x + e*e*bird.to.x;
+    bird.y = m*m*bird.from.y + 2*m*e*bird.ctrl.y + e*e*bird.to.y;
+    if(bird.t >= 1){
+      bird.fly = false; bird.x = bird.to.x; bird.y = bird.to.y;
+      const f = bird.onArrive; bird.onArrive = null;
+      if(f) f();
+    }
+  }
+  // 纸鸟星屑
+  trailAcc += dt;
+  if(trailAcc > 0.085){
+    trailAcc = 0;
+    spawnSparkle(bird.x + rnd(-9,9) - bird.dir*8, bird.y + rnd(-4,14), {vx:rnd(-8,8), vy:rnd(-4,18), size:rnd(1.2,3), decay:rnd(0.8,1.3)});
+  }
+
+  // 气泡过期挪到绘制时清理
+
+  // 粒子
+  for(let i=pops.length-1;i>=0;i--){
+    const p = pops[i]; p.vy += 260*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.life -= dt*p.decay;
+    if(p.life <= 0 || p.y > H+20) pops.splice(i,1);
+  }
+  for(let i=sparkles.length-1;i>=0;i--){
+    const s = sparkles[i]; s.x += s.vx*dt; s.y += s.vy*dt; s.vx *= (1 - dt*1.2); s.vy *= (1 - dt*1.2); s.life -= dt*s.decay;
+    if(s.life <= 0) sparkles.splice(i,1);
+  }
+  for(let i=ripples.length-1;i>=0;i--){
+    const r = ripples[i]; r.r += dt*48; r.life -= dt*r.decay;
+    if(r.life <= 0 || r.r > r.max) ripples.splice(i,1);
+  }
+  for(let i=notes.length-1;i>=0;i--){
+    const n = notes[i]; n.y += n.vy*dt; n.x += Math.sin(t*3 + i)*10*dt; n.life -= dt*n.decay;
+    if(n.life <= 0) notes.splice(i,1);
+  }
+  for(let i=fwSparks.length-1;i>=0;i--){
+    const s = fwSparks[i]; s.x += s.vx*dt; s.y += s.vy*dt; s.vy += 46*dt; s.vx *= (1 - dt*0.8); s.vy *= (1 - dt*0.8); s.life -= dt*s.decay;
+    if(s.life <= 0) fwSparks.splice(i,1);
+  }
+
+  // 鬼屋小游戏
+  if(ghostMode){
+    if(autoGhostOn){
+      const a = t*4.2;
+      ghostGame.light.x = ghostPos.x + Math.cos(a)*66;
+      ghostGame.light.y = ghostPos.y + Math.sin(a)*30;
+    }
+    // 小灯朝光飘过去
+    const tx = ghostGame.light.x, ty = ghostGame.light.y + 26;
+    const k = Math.min(1, dt*1.7);
+    ghostPos.x += (tx - ghostPos.x) * k;
+    ghostPos.y += (ty - ghostPos.y) * k;
+    const dx = ghostPos.x - ghostGame.light.x, dy = (ghostPos.y - 12) - ghostGame.light.y;
+    const dist = Math.hypot(dx, dy);
+    if(dist < 108) ghostGame.progress += dt/2.0;
+    else ghostGame.progress = Math.max(0, ghostGame.progress - dt*0.25);
+    ghostGame.progress = clamp(ghostGame.progress, 0, 1);
+    const el = $('#ghostProg');
+    if(el) el.style.width = Math.round(ghostGame.progress*100) + '%';
+    if(ghostGame.progress >= 1){
+      ghostMode = false;
+      hideBar();
+      const r = ghostGame.resolve; ghostGame.resolve = null;
+      if(r) r(true);
+      const ar = ghostGame.autoResolve; ghostGame.autoResolve = null;
+      if(ar) ar(true);
+    }
+  } else {
+    // 小灯回到门口慢慢晃
+    ghostPos.x += (ghostBase.x - ghostPos.x) * Math.min(1, dt*1.2);
+    ghostPos.y += (ghostBase.y - ghostPos.y) * Math.min(1, dt*1.2);
+  }
+
+  // 花车
+  updateParade(dt);
+
+  // 界面时钟/状态每秒同步
+  const cm = Math.floor(state.clock);
+  if(cm !== lastClockMin){
+    lastClockMin = cm;
+    updateChips();
+  }
+
+  // 延迟烟花
+  if(fireworksQueue.length){
+    const now = performance.now();
+    while(fireworksQueue.length && fireworksQueue[0].at <= now){
+      const f = fireworksQueue.shift();
+      spawnFirework(f.x, f.y, f.color);
+    }
+  }
+}
+
+/* ============================================================
+   13. 主渲染
+============================================================ */
+function render(now){
+  const t = now/1000;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, CW, CH);
+  // 画布留白处的底色
+  const bg = ctx.createLinearGradient(0,0,0,CH);
+  bg.addColorStop(0,'#05081c'); bg.addColorStop(1,'#090b20');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+  ctx.save();
+  ctx.translate(OX, OY);
+  ctx.scale(VS, VS);
+  ctx.beginPath(); ctx.rect(0,0,W,H); ctx.clip();
+
+  drawSky(t); drawStars(t); drawMoon(t); drawClouds(t); drawSkyline(); drawGround(t);
+  drawFerris(t); drawCarousel(t); drawGhostHouse(t); drawTicketBooth(t); drawPopcornCart(t); drawWishPool(t);
+  drawGarlands(t); drawParade(t);
+  drawWeather(t);
+  drawEffects(); drawBird(t);
+  if(ghostMode) drawDarkness();
+  drawHover(t);
+  drawBubble(now);
+
+  ctx.restore();
+}
+function frame(ts){
+  if(!lastTs) lastTs = ts;
+  const dt = Math.min(0.05, (ts - lastTs)/1000 || 0.016);
+  lastTs = ts;
+  update(dt, ts/1000);
+  render(ts);
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+   14. 手账记录与侧栏渲染
+============================================================ */
+function toast(msg, ms){
+  const el = $('#toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>el.classList.remove('show'), ms || 2200);
+}
+function addSouvenir(name){
+  if(!state.day.souvenirs.includes(name)) state.day.souvenirs.push(name);
+}
+function addMystery(text){
+  if(!state.day.mysteries.includes(text) && state.day.mysteries.length < 4) state.day.mysteries.push(text);
+}
+function remember(key, obj){
+  if(!state.memories[key]) state.memories[key] = [];
+  state.memories[key].unshift(obj);
+  if(state.memories[key].length > 4) state.memories[key].length = 4;
+}
+function log(place, npc, text, opts){
+  opts = opts || {};
+  const d = state.day;
+  const delta = opts.mood || 0;
+  d.mood = clamp(d.mood + delta, 0, 100);
+  if(opts.item) addSouvenir(opts.item);
+  d.log.push({ time: fmtTime(state.clock), place, npc, text, mood: delta, item: opts.item || null });
+  save();
+  renderAside();
+  chime();
+}
+function getDiary(){
+  const d = state.day;
+  return {
+    park: '星屑游乐园',
+    date: state.date,
+    weather: weather.name,
+    visitor: '纸鸟',
+    enteredAt: d.enteredAt,
+    exitedAt: d.exitedAt,
+    ticketNo: d.ticketNo ? pad2(d.ticketNo).padStart(3, '0') : null,
+    mood: { start: d.moodStart, end: d.mood, label: moodLabel(d.mood) },
+    entries: d.log.map(e => Object.assign({}, e)),
+    souvenirs: d.souvenirs.slice(),
+    mysteries: d.mysteries.slice(),
+    wishes: d.wishes.slice()
+  };
+}
+function getMarkdown(){
+  const d = state.day;
+  const lines = [];
+  lines.push('# 星屑游乐园 · 今日游园手账');
+  lines.push('日期：' + state.date + ' ｜ 天气：' + weather.name + ' ｜ 入园：' + (d.enteredAt || '—') + ' ｜ 离园：' + (d.exitedAt || '—'));
+  lines.push('纸鸟心情：' + d.moodStart + ' → ' + d.mood + '（' + moodLabel(d.mood) + '）' + (d.ticketNo ? ' ｜ 票根：第 ' + String(d.ticketNo).padStart(3,'0') + ' 号' : ''));
+  lines.push('');
+  lines.push('## 游园纪事');
+  if(!d.log.length) lines.push('- （今天还没有故事）');
+  for(const e of d.log){
+    const npc = (e.npc && e.npc !== e.place) ? ' · ' + e.npc : '';
+    const md = e.mood ? '（心情 ' + (e.mood > 0 ? '+' : '') + e.mood + '）' : '';
+    lines.push('- ' + e.time + ' ［' + e.place + npc + '］' + e.text + md);
+  }
+  lines.push('');
+  lines.push('## 今日纪念品');
+  if(!d.souvenirs.length) lines.push('- 无');
+  const cnt = {};
+  d.souvenirs.forEach(s => { cnt[s] = (cnt[s] || 0) + 1; });
+  for(const k in cnt) lines.push('- ' + k + (cnt[k] > 1 ? ' ×' + cnt[k] : ''));
+  lines.push('');
+  lines.push('## 未解之谜');
+  if(!d.mysteries.length) lines.push('- （今天没有留下谜题）');
+  d.mysteries.forEach(m => lines.push('- ' + m));
+  return lines.join('\n');
+}
+function renderAside(){
+  const d = state.day;
+  $('#asDate').textContent = state.date + ' · ' + weather.name + (d.enteredAt ? ' · 入园 ' + d.enteredAt : ' · 尚未入园');
+  $('#moodLabel').textContent = moodLabel(d.mood) + ' · ' + Math.round(d.mood);
+  $('#moodFill').style.width = clamp(d.mood, 0, 100) + '%';
+  const list = $('#logList');
+  list.innerHTML = d.log.map(e => {
+    const npc = (e.npc && e.npc !== e.place) ? ' · ' + escapeHtml(e.npc) : '';
+    return '<li class="log-item"><div class="log-meta"><span class="log-time">' + escapeHtml(e.time) + '</span><span class="log-place">' + escapeHtml(e.place) + npc + '</span></div><div>' + escapeHtml(e.text) + '</div></li>';
+  }).join('');
+  $('#logCount').textContent = d.log.length ? '· ' + d.log.length + ' 条' : '';
+  $('#logEmpty').style.display = d.log.length ? 'none' : 'block';
+  // 纪念品
+  const sou = $('#souvenirs');
+  if(!d.souvenirs.length){ sou.innerHTML = '<span class="foot-note">口袋空空</span>'; }
+  else {
+    const cnt = {}; d.souvenirs.forEach(s => cnt[s] = (cnt[s] || 0) + 1);
+    sou.innerHTML = Object.keys(cnt).map(k => '<span class="tag">' + escapeHtml(k) + (cnt[k] > 1 ? ' ×' + cnt[k] : '') + '</span>').join('');
+  }
+  // 未解之谜
+  const mys = $('#mysteries');
+  mys.innerHTML = d.mysteries.map(m => '<li>' + escapeHtml(m) + '</li>').join('');
+  $('#mysteryEmpty').style.display = d.mysteries.length ? 'none' : 'block';
+}
+
+/* ============================================================
+   15. 顶栏、按钮、交互条
+============================================================ */
+function updateChips(){
+  $('#chipDate').textContent = state.date;
+  $('#chipClock').textContent = fmtTime(state.clock);
+  $('#chipWeather').textContent = '天气 · ' + weather.name;
+  const open = isOpen();
+  $('#chipStatus').innerHTML = '<i class="dot ' + (open ? 'on' : '') + '"></i>' + (open ? '开园中' : '已闭园');
+  $('#btnSound').style.opacity = state.soundOn ? '1' : '.45';
+}
+function updateDock(){
+  const b = $('#btnAuto');
+  b.disabled = autoRunning || busy || state.day.closed;
+  b.textContent = autoRunning ? '✦ 纸鸟正在游园…' : '✦ 让纸鸟自己逛';
+}
+const interactBar = $('#interactBar');
+function showBar(){ interactBar.style.display = 'flex'; }
+function hideBar(){ interactBar.style.display = 'none'; interactBar.innerHTML = ''; }
+
+async function copyText(txt){
+  try{
+    await navigator.clipboard.writeText(txt);
+    toast('已复制到手账剪贴板');
+  }catch(e){
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+      toast('已复制');
+    }catch(err){ toast('复制失败，请手动选择文本'); }
+  }
+}
+function closePark(){
+  if(state.day.closed) return;
+  state.day.closed = true;
+  state.clock = 23*60;
+  if(!state.day.exitedAt) state.day.exitedAt = fmtTime(state.clock);
+  if(state.day.log.length){
+    log('钟楼', '园长留的灯', '闭园钟响了，园里的灯一盏盏暗下去。园长留的那盏还亮着。');
+  }
+  showBubble({x:820, y:500}, '园长留的灯', '“闭园钟响了。手账已经写好了，晚安。”', 6200);
+  toast('今日闭园 · 晚安');
+  save(); renderAside(); updateChips(); updateDock();
+}
+function setClock(min){
+  if(autoRunning || busy){ toast('等纸鸟玩完这一项'); return; }
+  state.clock = min;
+  if(min < 23*60 && state.day.closed){ state.day.closed = false; }
+  if(min >= 23*60){ closePark(); }
+  save(); updateChips(); updateDock(); renderAside();
+}
+function cycleWeather(){
+  const i = WEATHERS.findIndex(w => w.id === weather.id);
+  weather = WEATHERS[(i+1) % WEATHERS.length];
+  state.weatherId = weather.id;
+  save(); updateChips(); renderAside();
+  toast('天气换成了：' + weather.name);
+}
+function newDay(){
+  if(autoRunning || busy){ toast('先等纸鸟玩完这一项'); return; }
+  state.date = todayStr();
+  state.clock = 18*60+30;
+  state.weatherId = null;
+  weather = resolveWeather();
+  state.day = newDayObj();
+  bubble = null; pops = []; fireworksQueue = []; ripples = []; notes = [];
+  hideBar(); ghostMode = false; autoGhostOn = false; ghostPos.x = ghostBase.x; ghostPos.y = ghostBase.y;
+  ghostGame.progress = 0;
+  F.angle = 0.35; F.vel = F.base; C.angle = 0; C.vel = C.base; parade.t = 0; parade.x = null;
+  bird.x = 820; bird.y = 885; bird.fly = false; bird.to = {x:820,y:885};
+  save(); renderAside(); updateChips(); updateDock();
+  toast('新的一天，开园了');
+  setTimeout(()=>{ bubble = { x:STATIONS.ticket.bubble.x, y:STATIONS.ticket.bubble.y, speaker:'票根先生', text:'“纸鸟，晚上好。点一点园子里的设施带我去玩，或者让我自己逛一圈。”', born:performance.now(), dur:6000 }; }, 500);
+}
+
+/* ============================================================
+   16. 各设施的互动
+============================================================ */
+function decideMystery(stationId){
+  if(state.day.done[stationId]) return;
+  if(state.day.mysteries.length >= 4) return;
+  if(Math.random() < 0.68 || state.day.mysteries.length === 0){
+    addMystery(STATIONS[stationId].mystery);
+  }
+}
+STATIONS.ticket.mystery = '售票亭后面那扇门今天虚掩着';
+STATIONS.ferris.mystery = '摩天轮最高点，能看见园外有一盏不属于这里的灯';
+STATIONS.carousel.mystery = '踏雪说，等它变成真马，第一件事是去看海';
+STATIONS.ghost.mystery = '小灯说它其实不怕黑，只是怕一个人';
+STATIONS.popcorn.mystery = '砰先生说，每天闭园后会有一个他叫不出名字的客人来买一包爆米花';
+STATIONS.wish.mystery = '许愿池底有一枚刻着明天的硬币，正发着光';
+
+async function actTicket(){
+  const already = state.day.done.ticket;
+  if(already){
+    const no = String(state.day.ticketNo || state.ticketNo).padStart(3, '0');
+    const txt = '票根先生朝你晃了晃票夹：“第 ' + no + ' 号，玩得开心。”';
+    showBubble(STATIONS.ticket.bubble, '票根先生', txt, 4200);
+    await sleep(600);
+    return;
+  }
+  // 第一次入园：发票根
+  state.ticketNo = (typeof state.ticketNo === 'number' ? state.ticketNo : 40) + 1;
+  state.day.ticketNo = state.ticketNo;
+  const no = String(state.ticketNo).padStart(3, '0');
+  const firstEver = state.visits === 0 && !state.memories.ticket.length;
+  const prev = state.memories.ticket[0];
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '“你又来啦。”票根先生扶了扶眼镜，“上次是 ' + prev.date.slice(5) + '，第 ' + prev.no + ' 号票根我还压在玻璃板下面。今天是第 ' + no + ' 号，' + weather.name + '。”';
+    logText = '凭第 ' + no + ' 号票根入园。票根先生认得纸鸟：“上次第 ' + prev.no + ' 号票根我还留着呢。”';
+  } else if(firstEver){
+    line = '“新面孔的纸鸟？”老猫推了推眼镜，“第 ' + no + ' 号票根，拿好。今晚' + weather.name + '，' + weather.line + '”';
+    logText = '在售票亭领了第 ' + no + ' 号票根，第一次进星屑游乐园。票根先生说：' + weather.line;
+  } else {
+    line = '“晚上好，纸鸟。”票根先生撕下第 ' + no + ' 号票根，“今晚' + weather.name + '，' + weather.line + '”';
+    logText = '凭第 ' + no + ' 号票根入园。票根先生说：' + weather.line;
+  }
+  state.day.entered = true;
+  state.day.enteredAt = fmtTime(state.clock);
+  showBubble(STATIONS.ticket.bubble, '票根先生', line, 6000);
+  log('售票亭', '票根先生', logText, { mood: 6, item: '票根 #' + no });
+  if(state.day.mysteries.length === 0) addMystery(STATIONS.ticket.mystery);
+  remember('ticket', { date: state.date, no, line: line.slice(0, 22) });
+  state.day.done.ticket = true;
+  save();
+  await sleep(1400);
+}
+
+async function actFerris(){
+  const first = !state.day.done.ferris;
+  F.vel = 1.25;
+  await sleep(900);
+  const gossip = pick(GOSSIP);
+  const prev = state.memories.alun[0];
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '“你上回说‘' + prev.note + '’来着……”阿轮慢吞吞地转着轮子，“今天我从最高点看见：' + gossip + '。”';
+    logText = '坐上摩天轮转到最高点。阿轮还记得上次的见闻，今天他说：“' + gossip + '。”';
+  } else if(state.visits === 0 && !prev){
+    line = '“坐稳咯——”阿轮慢慢把轮子转起来，“最高点的风是甜的。今天我从上面看见：' + gossip + '。”';
+    logText = '第一次坐摩天轮。阿轮在最高点指着远处说：“' + gossip + '。”';
+  } else {
+    line = '“又上来啦。”阿轮稳稳地转着轮子，“今天从最高点看见：' + gossip + '。”';
+    logText = '坐上摩天轮转到最高点。阿轮说：“' + gossip + '。”';
+  }
+  showBubble(STATIONS.ferris.bubble, '阿轮', line, 6200);
+  log('摩天轮', '阿轮', logText, { mood: 7, item: first ? '一片最高点的风' : null });
+  if(first) addMystery(STATIONS.ferris.mystery);
+  if(first) remember('alun', { date: state.date, note: gossip.slice(0, 14) });
+  state.day.done.ferris = true;
+  save();
+  await sleep(1300);
+}
+
+function askChoice(r){
+  return new Promise(res => {
+    interactBar.innerHTML =
+      '<div class="ib-title">踏雪的问题</div>' +
+      '<div class="ib-q">' + escapeHtml(r.q) + '</div>' +
+      '<div class="row">' + r.opts.map((o,i)=>'<button class="opt" data-i="' + i + '">' + escapeHtml(o) + '</button>').join('') + '</div>';
+    showBar();
+    $$('.opt').forEach(b => {
+      if(b.dataset.i !== undefined){
+        b.onclick = () => { hideBar(); res(Number(b.dataset.i)); };
+      }
+    });
+  });
+}
+async function actCarousel(opts){
+  const first = !state.day.done.carousel;
+  C.vel = 1.35;
+  const r = pick(RIDDLES);
+  let ans = null;
+  if(opts && opts.auto){
+    await sleep(1000);
+    ans = Math.random() < 0.72 ? r.a : pick([0,1,2].filter(i => i !== r.a));
+  } else {
+    ans = await askChoice(r);
+  }
+  if(ans === null) return;
+  const ok = ans === r.a;
+  const prev = state.memories.taxue[0];
+  const remembered = prev && prev.date !== state.date ? '踏雪记得你上次' + (prev.ok ? '答对了' : '没答上来') + '，今天它把问题攥得更紧。' : '';
+  if(ok){
+    const txt = (remembered ? remembered + ' ' : '') + '踏雪点点头：“' + r.ok + '”';
+    showBubble(STATIONS.carousel.bubble, '踏雪', txt, 6000);
+    log('旋转木马', '踏雪', remembered + '踏雪问：“' + r.q + '”纸鸟答：“' + r.opts[r.a] + '”。' + r.ok, { mood: 8, item: '一片星屑味的木屑' });
+    if(first) addMystery(STATIONS.carousel.mystery);
+  } else {
+    showBubble(STATIONS.carousel.bubble, '踏雪', '踏雪摇了摇头：“' + r.no + '”它说，等你想明白了再来。', 5400);
+    log('旋转木马', '踏雪', remembered + '踏雪问：“' + r.q + '”纸鸟选了“' + r.opts[ans] + '”，踏雪摇摇头：“' + r.no + '”', { mood: 2 });
+  }
+  remember('taxue', { date: state.date, ok });
+  state.day.done.carousel = true;
+  save();
+  await sleep(1300);
+}
+
+function actPopcorn(){
+  const d = state.day;
+  d.popBatches++;
+  const burnt = Math.random() < 0.34;
+  if(burnt) d.popBurnt++;
+  spawnPopcorn(burnt ? 14 : 30);
+  const prev = state.memories.bang[0];
+  const carry = (prev && prev.date !== state.date) ? '砰先生还记得上次' + (prev.burnt ? '炸糊了' : '爆得很响') + '，' : '';
+  let line, logText;
+  if(burnt){
+    line = '“砰——”第 ' + d.popBatches + ' 锅有点糊。' + pick(POP_LINES_BURNT);
+    logText = carry + '砰先生今天第 ' + d.popBatches + ' 锅炸糊了，还是把一颗没糊的幸运玉米塞给了纸鸟。';
+  } else {
+    line = '“砰！！”第 ' + d.popBatches + ' 锅' + pick(POP_LINES_OK);
+    logText = carry + '砰先生今天第 ' + d.popBatches + ' 锅爆得又白又响，送了一颗幸运玉米。';
+  }
+  showBubble(STATIONS.popcorn.bubble, '砰先生', line, 5200);
+  log('爆米花摊', '砰先生', logText, { mood: 5, item: '幸运玉米' });
+  if(!d.done.popcorn) addMystery(STATIONS.popcorn.mystery);
+  remember('bang', { date: state.date, burnt });
+  d.done.popcorn = true;
+  save();
+}
+
+function startGhostGame(){
+  return new Promise(res => {
+    ghostGame.progress = 0;
+    ghostGame.resolve = res;
+    ghostMode = true;
+    interactBar.innerHTML =
+      '<div class="ib-title">鬼屋 · 小灯</div>' +
+      '<div class="ib-q">移动鼠标或手指，用光束照着小灯，陪它走完这一段。</div>' +
+      '<div class="ib-progress"><i id="ghostProg"></i></div>' +
+      '<div class="row"><button class="opt" id="ghostCancel">先不玩了</button></div>';
+    showBar();
+    $('#ghostCancel').onclick = () => {
+      ghostMode = false; hideBar();
+      ghostGame.resolve = null;
+      res(false);
+    };
+  });
+}
+function autoGhost(){
+  return new Promise(res => {
+    ghostGame.progress = 0;
+    ghostGame.autoResolve = res;
+    ghostMode = true; autoGhostOn = true;
+    interactBar.innerHTML =
+      '<div class="ib-title">鬼屋 · 小灯</div>' +
+      '<div class="ib-q">纸鸟举着光，陪小灯慢慢走……</div>' +
+      '<div class="ib-progress"><i id="ghostProg"></i></div>';
+    showBar();
+  });
+}
+function finishGhost(){
+  const prev = state.memories.xiaodeng[0];
+  const first = !state.day.done.ghost;
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '小灯提着小灯笼飘在前面，回头小声说：“今天我记得路了。不过，还是想让你陪着。”';
+    logText = '又陪小灯走完鬼屋的一段。小灯说：“今天我记得路了。不过，还是想让你陪着。”';
+  } else {
+    line = '小灯提着小灯笼，声音细细的：“谢谢你陪小灯走完这一段。其实我不是怕黑，我只是怕一个人。”';
+    logText = '举着光陪小灯走完鬼屋的一段。小灯说：“其实我不是怕黑，我只是怕一个人。”';
+  }
+  showBubble(STATIONS.ghost.bubble, '小灯', line, 6000);
+  log('鬼屋', '小灯', logText, { mood: 9, item: first ? '一小瓶磷光' : null });
+  if(first) addMystery(STATIONS.ghost.mystery);
+  remember('xiaodeng', { date: state.date });
+  state.day.done.ghost = true;
+  save();
+  autoGhostOn = false;
+}
+async function actGhost(opts){
+  if(opts && opts.auto){
+    await autoGhost();
+    finishGhost();
+    await sleep(1500);
+    return;
+  }
+  const ok = await startGhostGame();
+  if(ok) finishGhost();
+}
+
+function askWish(){
+  return new Promise(res => {
+    interactBar.innerHTML =
+      '<div class="ib-title">许愿池</div>' +
+      '<div class="ib-q">往池里丢一枚星币，许个愿（不写也行）。</div>' +
+      '<div class="row"><input id="wishInput" maxlength="40" placeholder="写一句愿望…" autocomplete="off"><button class="opt default" id="wishGo">投币</button><button class="opt" id="wishSkip">只看不投</button></div>';
+    showBar();
+    const done = v => { hideBar(); res(v); };
+    $('#wishGo').onclick = () => done(($('#wishInput').value || '').trim());
+    $('#wishSkip').onclick = () => done(undefined);
+    $('#wishInput').addEventListener('keydown', e => { if(e.key === 'Enter') $('#wishGo').click(); });
+    setTimeout(() => { const el = $('#wishInput'); if(el) try{ el.focus(); }catch(e){} }, 60);
+  });
+}
+async function actWish(opts){
+  let wish;
+  if(opts && opts.auto){
+    await sleep(700);
+    wish = pick(WISHES);
+  } else {
+    wish = await askWish();
+  }
+  if(wish === undefined){
+    showBubble(STATIONS.wish.bubble, '许愿池', '水面晃了晃，池底那些发光的愿望轻轻碰在一起，像在说悄悄话。', 4800);
+    log('许愿池', '许愿池', '纸鸟在许愿池边站了一会儿，没投币，只看着池底那些发光的愿望。', { mood: 3 });
+  } else {
+    addRipple(1330 + rnd(-40, 40), 862 + rnd(-10, 10), true);
+    await sleep(280);
+    addRipple(1330 + rnd(-30, 30), 862 + rnd(-8, 8), false);
+    if(wish){
+      state.day.wishes.push(wish);
+      showBubble(STATIONS.wish.bubble, '许愿池', '“叮——”星币沉下去，池底多了一颗发光的愿望：「' + wish + '」', 5200);
+      log('许愿池', '许愿池', '往许愿池里丢了一枚星币，许愿：“' + wish + '”。', { mood: 5 });
+    } else {
+      showBubble(STATIONS.wish.bubble, '许愿池', '“叮——”星币沉下去了，纸鸟没说话，只听见水声。', 4600);
+      log('许愿池', '许愿池', '往许愿池里丢了一枚星币，没许愿，只听见“叮”的一声。', { mood: 4 });
+    }
+  }
+  if(!state.day.done.wish) addMystery(STATIONS.wish.mystery);
+  state.day.done.wish = true;
+  save();
+  await sleep(1200);
+}
+
+async function act(id, opts){
+  switch(id){
+    case 'ticket': return actTicket(opts);
+    case 'ferris': return actFerris(opts);
+    case 'carousel': return actCarousel(opts);
+    case 'popcorn': return actPopcorn(opts);
+    case 'ghost': return actGhost(opts);
+    case 'wish': return actWish(opts);
+  }
+}
+async function visitStation(id, opts){
+  const st = STATIONS[id];
+  if(!st) return;
+  await flyTo(st.arrive.x, st.arrive.y, (opts && opts.auto) ? 820 : 1000);
+  await act(id, opts || {});
+}
+async function manualVisit(id){
+  if(autoRunning || busy) return;
+  if(!isOpen()){ toast('园子已经睡了，按“新的一天”明天再来'); return; }
+  if(!STATIONS[id]) return;
+  busy = true; updateDock();
+  try{
+    await visitStation(id, {auto:false});
+  } finally {
+    busy = false; updateDock(); save();
+  }
+}
+function visitParade(){
+  if(state.day.parade){ toast('花车已经绕到园区那头去了，明天再来吧'); return; }
+  state.day.parade = true;
+  showBubble({x:parade.x || 820, y:(parade.y || 900) - 80}, '星屑号花车', '花车上的小灯朝纸鸟眨了眨眼，撒下一张亮晶晶的彩纸。', 5200);
+  log('花车巡游', '星屑号', '闭园前的花车巡游经过眼前，车上的灯朝纸鸟眨了眨眼，撒下一张彩纸。', { mood: 8, item: '巡游彩纸' });
+}
+
+/* ============================================================
+   17. 纸鸟自动游园
+============================================================ */
+async function autoPlay(){
+  if(autoRunning) return getDiary();
+  if(busy){ toast('纸鸟正在忙，稍等一下'); return getDiary(); }
+  if(state.day.closed || state.clock >= 23*60){
+    toast('园子已经睡了，按“新的一天”再逛吧');
+    return getDiary();
+  }
+  autoRunning = true; state.auto = true; busy = true;
+  updateDock(); updateChips();
+  try{
+    const all = ['ticket','ferris','carousel','popcorn','ghost','wish'];
+    const order = [];
+    if(!state.day.done.ticket) order.push('ticket');
+    const rest = shuffle(all.filter(id => id !== 'ticket' && !state.day.done[id]));
+    for(const id of rest){ if(order.length >= 5) break; order.push(id); }
+    if(order.length < 2){
+      const again = shuffle(all.slice());
+      for(const id of again){ if(order.length >= 3) break; if(!order.includes(id)) order.push(id); }
+    }
+    for(const id of order){
+      if(state.day.closed) break;
+      await visitStation(id, {auto:true});
+      await sleep(750);
+    }
+    if(!state.day.closed){
+      await flyTo(820, 885, 900);
+      if(!state.day.exitedAt) state.day.exitedAt = fmtTime(state.clock);
+      state.visits = (state.visits || 0) + 1;
+      if(state.day.mysteries.length === 0) addMystery(pick(EXTRA_MYSTERIES));
+      save(); renderAside();
+      launchFireworks();
+      toast('纸鸟逛完啦，今日手账写好了');
+      if(window.innerWidth <= 920) $('#aside').classList.add('open');
+    }
+  } finally {
+    autoRunning = false; state.auto = false; busy = false;
+    hideBar();
+    updateDock(); updateChips(); save(); renderAside();
+  }
+  return getDiary();
+}
+
+/* ============================================================
+   18. 指针交互
+============================================================ */
+function hitStation(p){
+  for(const id of STATION_ORDER){
+    if(STATIONS[id].hit(p)) return STATIONS[id];
+  }
+  return null;
+}
+function paradeAt(p){
+  if(parade.x === null) return false;
+  const dx = p.x - parade.x, dy = p.y - parade.y;
+  return dx*dx + dy*dy < 95*95;
+}
+function onPointerMove(ev){
+  const p = toLogical(ev);
+  pointerNDC = p;
+  if(ghostMode && !autoGhostOn){
+    ghostGame.light.x = p.x; ghostGame.light.y = p.y;
+  }
+  if(dragFerris){
+    const ang = Math.atan2(p.y - F.cy, p.x - F.cx);
+    let d = ang - dragFerris.last;
+    while(d > Math.PI) d -= Math.PI*2;
+    while(d < -Math.PI) d += Math.PI*2;
+    F.angle += d;
+    F.vel = clamp(d / Math.max(0.012, dragFerris.dt), -4.5, 4.5);
+    dragFerris.last = ang;
+    dragFerris.moved += Math.abs(d);
+    dragFerris.dt = 0.016;
+    return;
+  }
+  let sid = null;
+  if(!ghostMode && !autoRunning && isOpen()){
+    if(paradeAt(p)) sid = null; // 花车不做悬停高亮
+    else { const st = hitStation(p); sid = st ? st.id : null; }
+  }
+  hoverSid = sid;
+  canvas.style.cursor = ghostMode ? 'crosshair' : (sid ? 'pointer' : 'default');
+}
+function onPointerDown(ev){
+  const p = toLogical(ev);
+  pointerNDC = p;
+  canvas._down = { x:p.x, y:p.y, at:performance.now() };
+  if(ghostMode){
+    if(!autoGhostOn){ ghostGame.light.x = p.x; ghostGame.light.y = p.y; }
+    return;
+  }
+  // 如果按在摩天轮上，进入拖拽候选
+  const inFerris = ((p.x-F.cx)*(p.x-F.cx)+(p.y-F.cy)*(p.y-F.cy)) < (F.r+62)*(F.r+62);
+  if(inFerris && !autoRunning && !busy){
+    dragFerris = { last: Math.atan2(p.y - F.cy, p.x - F.cx), moved:0, dt:0.016 };
+    try{ canvas.setPointerCapture(ev.pointerId); }catch(e){}
+  }
+  ev.preventDefault();
+}
+function onPointerUp(ev){
+  const p = toLogical(ev);
+  const down = canvas._down;
+  dragFerris = null;
+  if(!down) return;
+  const moved = Math.hypot(p.x - down.x, p.y - down.y);
+  const quick = performance.now() - down.at < 600;
+  canvas._down = null;
+  if(moved > 12 || !quick) return; // 拖动轮盘不算点击
+  handleClick(p);
+}
+function handleClick(p){
+  if(autoRunning || busy) return;
+  if(ghostMode) return;
+  if(!isOpen()){ toast('园子已经睡了，按“新的一天”明天再来'); return; }
+  if(paradeAt(p)){ visitParade(); return; }
+  const st = hitStation(p);
+  if(st) manualVisit(st.id);
+}
+canvas.addEventListener('pointermove', onPointerMove);
+canvas.addEventListener('pointerdown', onPointerDown);
+canvas.addEventListener('pointerup', onPointerUp);
+canvas.addEventListener('pointercancel', () => { dragFerris = null; canvas._down = null; });
+canvas.addEventListener('pointerleave', () => { hoverSid = null; });
+
+/* ============================================================
+   19. 顶栏 / 侧栏按钮事件
+============================================================ */
+$('#btnAuto').addEventListener('click', () => { if(autoRunning || busy) return; autoPlay(); });
+$('#btnAside').addEventListener('click', () => $('#aside').classList.toggle('open'));
+$('#asClose').addEventListener('click', () => $('#aside').classList.remove('open'));
+$('#btnCopyMd').addEventListener('click', () => {
+  if(!state.day.log.length){ toast('手账还是空的'); return; }
+  copyText(getMarkdown());
+});
+$('#btnCopyJson').addEventListener('click', () => {
+  if(!state.day.log.length){ toast('手账还是空的'); return; }
+  copyText(JSON.stringify(getDiary(), null, 2));
+});
+$('#btnDownload').addEventListener('click', () => {
+  if(!state.day.log.length){ toast('手账还是空的'); return; }
+  try{
+    const blob = new Blob([getMarkdown()], { type:'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '星屑游乐园-手账-' + state.date + '.md';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+    toast('已生成手账文件');
+  }catch(e){ toast('下载失败，可以用“复制手账”'); }
+});
+$('#btnNewDay').addEventListener('click', newDay);
+$('#chipWeather').addEventListener('click', cycleWeather);
+$('#btnSound').addEventListener('click', () => {
+  state.soundOn = !state.soundOn; save(); updateChips();
+  if(state.soundOn) beep(660, 0.15, 'sine', 0.04);
+  toast(state.soundOn ? '声音：开' : '声音：关');
+});
+$$('.time-btn').forEach(b => b.addEventListener('click', () => setClock(Number(b.dataset.min))));
+
+/* ============================================================
+   20. 启动与对外接口
+============================================================ */
+window.StardustPark = {
+  version: '1.0',
+  getState: () => JSON.parse(JSON.stringify(state)),
+  getDiary: getDiary,
+  getMarkdown: getMarkdown,
+  autoPlay: autoPlay,
+  enter: async () => { if(!state.day.done.ticket){ busy = true; updateDock(); try{ await visitStation('ticket', {auto:false}); } finally { busy = false; updateDock(); } } return getDiary(); },
+  goTo: async (id) => { await manualVisit(id); return getDiary(); },
+  setClock: setClock,
+  newDay: newDay,
+  refreshWeather: cycleWeather,
+  clearAll: () => { try{ localStorage.removeItem(KEY); }catch(e){} location.reload(); }
+};
+
+resize();
+new ResizeObserver(resize).observe(canvas.parentElement);
+window.addEventListener('resize', resize);
+updateChips(); updateDock(); renderAside();
+requestAnimationFrame(frame);
+
+// 开场欢迎气泡
+if(!state.day.entered && !state.day.log.length && !state.day.closed){
+  bubble = { x:STATIONS.ticket.bubble.x, y:STATIONS.ticket.bubble.y, speaker:'票根先生',
+    text:'“纸鸟，晚上好。点一点园子里的设施带我去玩，或者让我自己逛一圈。”', born:performance.now() + 500, dur:6500 };
+}
+window.dispatchEvent(new Event('stardustpark:ready'));
+
+})();
+</script>
+</body>
+</html>
