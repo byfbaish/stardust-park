@@ -1,0 +1,2421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>星屑游乐园 3D · Stardust Park</title>
+<!--
+  星屑游乐园 3D v1.0  —  Muse 智能体的夜间游乐园（给写日记用的素材机 · 3D 版）
+  ────────────────────────────────────────────────────────────────
+  【Muse 形象 · 可插拔】
+    默认形象只是占位（paper-bird 折纸鸟）。三种替换方式：
+    1) 图片形象（最省事）——二选一：
+       a. 在 URL 后带 ?avatar=img&img=<图片URL>&aname=<名字>&ascale=1.9
+       b. 运行 window.StardustPark.setAvatar({ type:'image', id:'my-muse', label:'我的 Muse', name:'Muse', image:'assets/my-muse.png', scale:1.9 })
+       c. 或把本文件里 AVATAR_CONFIG 改成上面的对象
+       图片支持本地相对路径、同源 URL、dataURL；透明底 PNG / SVG / GIF 最佳。
+    2) 注册自定义 3D 形象（换成你自己的 3D 模型 / 程序化角色）：
+       window.StardustPark.registerAvatar({
+         id:'my-3d', label:'我的 3D Muse', name:'Muse',
+         build({ THREE }) {
+           const group = new THREE.Group();        // 在这里搭你的模型（模型朝 +X 为前进方向，原点≈身体中心）
+           return {
+             group,
+             update(t, dt, info) { /* 每帧动画；info = { flying, moodColor } */ },
+             setMood(hex) { /* 可选：情绪变色 */ }
+           };
+         }
+       });
+       window.StardustPark.setAvatar('my-3d');
+    3) 列表 / 切换 / 查询：
+       StardustPark.listAvatars()、StardustPark.getAvatar()、StardustPark.setAvatar('star-orb' | 'paper-bird' | 配置对象)
+       页面右上角“形象”下拉框可切换已注册 / 已保存的形象；选择会记在本地存档里。
+
+  【给 Muse / 自动化用的接口】
+    window.StardustPark.autoPlay()      → 让形象自己逛一圈，返回 Promise<手账对象>
+    window.StardustPark.goTo('ghost')   → 去指定设施：ticket | ferris | carousel | popcorn | ghost | wish
+    window.StardustPark.enter()         → 先到售票亭入园（若尚未入园）
+    window.StardustPark.getDiary()      → 今日手账 JSON
+    window.StardustPark.getMarkdown()   → 今日手账 Markdown（给日记写作用的素材卡）
+    window.StardustPark.getState()      → 完整状态（含 NPC 记忆）
+    window.StardustPark.setClock(1320)  → 设定园内时间（分钟，如 22:00 = 1320）
+    window.StardustPark.setView({az,pol,rad}) → 调镜头（可选）
+    window.StardustPark.newDay()        → 开启新的一天（保留 NPC 记忆）
+    window.StardustPark.clearAll()      → 清空全部存档并刷新
+  页面加载完成派发事件：window 'stardustpark:ready'
+-->
+<style>
+  :root{
+    --gold:#ffd98a; --rose:#ff9ab5; --cyan:#9fe8ff; --mint:#b8ffcf;
+    --ink:#070a1c; --panel:rgba(13,14,38,.86); --line:rgba(255,217,138,.22);
+    --text:#f6ecd9; --muted:#a8a3c4;
+    --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    --serif:"KaiTi","STKaiti","Kaiti SC","Songti SC","Noto Serif SC",serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05081a;color:var(--text);font-family:var(--sans)}
+  button,select{font-family:inherit}
+  #app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+
+  /* ===== 顶栏 ===== */
+  header{
+    min-height:56px;flex:none;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;
+    padding:8px 16px;background:linear-gradient(180deg,#0a0c24 0%,rgba(10,12,36,.82) 100%);
+    border-bottom:1px solid var(--line);z-index:6;
+  }
+  .brand{display:flex;align-items:baseline;gap:10px;margin-right:auto;min-width:0}
+  .brand .logo{font-family:var(--serif);font-size:22px;font-weight:700;letter-spacing:2px;color:var(--gold);text-shadow:0 0 18px rgba(255,217,138,.45);white-space:nowrap}
+  .brand .sub{font-size:12px;color:var(--muted);letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:12.5px;color:var(--text);
+    white-space:nowrap;line-height:1.4;
+  }
+  .chip.clickable{cursor:pointer;transition:.18s}
+  .chip.clickable:hover{background:rgba(255,217,138,.12)}
+  .chip .mono{font-variant-numeric:tabular-nums;letter-spacing:.5px;color:var(--gold);font-weight:600}
+  #avatarSel{background:transparent;border:0;color:var(--gold);font-size:12.5px;font-weight:600;outline:none;cursor:pointer;padding:0;max-width:150px}
+  #avatarSel option{background:#12143a;color:#f6ecd9}
+  .dot{width:7px;height:7px;border-radius:50%;background:#6b6b8a;display:inline-block}
+  .dot.on{background:#7dffb0;box-shadow:0 0 8px #7dffb0}
+  .time-group{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
+  .time-btn{border:0;background:transparent;color:var(--muted);font-size:12px;padding:3px 9px;border-radius:999px;cursor:pointer;transition:.18s;white-space:nowrap}
+  .time-btn:hover{color:var(--gold);background:rgba(255,217,138,.12)}
+  .icon-btn{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:.18s;padding:0}
+  .icon-btn:hover{background:rgba(255,217,138,.15)}
+
+  /* ===== 主区 ===== */
+  main{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+  #stage{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#181d52 0%,#070a1e 72%)}
+  #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+  .stage-vignette{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(2,4,18,.55);z-index:2}
+
+  /* 3D 场景上的气泡（DOM 投影定位） */
+  #bubbleBox{
+    position:absolute;left:0;top:0;max-width:336px;background:rgba(255,248,235,.97);color:#382824;
+    border:1.5px solid rgba(217,160,90,.55);border-radius:16px;padding:11px 16px 12px;font-size:14.5px;line-height:1.68;
+    box-shadow:0 10px 32px rgba(0,0,0,.45);display:none;pointer-events:none;z-index:3;opacity:0;
+  }
+  #bubbleBox .bb-name{color:#b06a2c;font-weight:700;font-size:12.5px;margin-bottom:2px;letter-spacing:.5px}
+  #bubbleBox::after{
+    content:"";position:absolute;left:50%;bottom:-9px;margin-left:-9px;width:0;height:0;
+    border:9px solid transparent;border-top-color:rgba(255,248,235,.97);border-bottom:0;
+  }
+  #bubbleBox.below::after{bottom:auto;top:-9px;border-top:0;border-bottom:9px solid rgba(255,248,235,.97)}
+  #tip3d{
+    position:absolute;left:0;top:0;z-index:3;display:none;pointer-events:none;white-space:nowrap;
+    background:rgba(10,10,32,.88);border:1px solid rgba(255,217,138,.65);color:#ffe6b0;
+    font-size:12.5px;padding:5px 11px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.4);
+  }
+
+  .dock{
+    position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:4;
+    display:flex;gap:10px;justify-content:center;flex-wrap:wrap;width:max-content;max-width:94%;
+  }
+  .btn{
+    border:1px solid var(--line);background:rgba(13,14,38,.78);backdrop-filter:blur(8px);color:var(--text);
+    padding:10px 20px;border-radius:999px;font-size:14px;letter-spacing:.6px;cursor:pointer;transition:.2s;
+    white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.35);
+  }
+  .btn:hover{background:rgba(255,217,138,.14);border-color:rgba(255,217,138,.55)}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .btn-primary{
+    border:0;color:#2a1a10;font-weight:700;
+    background:linear-gradient(135deg,#ffe1a0,#ffb37a 60%,#ff9ab5);
+    box-shadow:0 6px 26px rgba(255,170,110,.4),inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .btn-primary:hover{filter:brightness(1.06);background:linear-gradient(135deg,#ffe1a0,#ffb37a 60%,#ff9ab5)}
+  #btnAside{display:none}
+
+  #interactBar{
+    position:absolute;left:50%;bottom:78px;transform:translateX(-50%);z-index:5;
+    width:min(600px,93%);display:none;flex-direction:column;gap:10px;
+    background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:18px;
+    padding:14px 16px;box-shadow:0 16px 44px rgba(0,0,0,.55);
+  }
+  .ib-title{font-family:var(--serif);font-size:17px;color:var(--gold);letter-spacing:1px}
+  .ib-q{font-size:14.5px;line-height:1.7;color:var(--text)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .opt{
+    border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);
+    padding:8px 14px;border-radius:12px;font-size:13.5px;cursor:pointer;transition:.18s;
+  }
+  .opt:hover{background:rgba(255,217,138,.16);border-color:rgba(255,217,138,.6)}
+  .opt.default{background:linear-gradient(135deg,#ffe1a0,#ffb37a);color:#2a1a10;border:0;font-weight:700}
+  #wishInput{
+    flex:1;min-width:180px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);
+    background:rgba(5,7,22,.7);color:var(--text);font-size:14px;outline:none;font-family:inherit;
+  }
+  #wishInput:focus{border-color:rgba(255,217,138,.7)}
+  .ib-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .ib-progress i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#b8ffd0,#ffd98a);transition:width .08s linear;box-shadow:0 0 12px rgba(184,255,208,.6)}
+
+  #toast{
+    position:absolute;left:50%;top:14px;transform:translate(-50%,-10px);opacity:0;z-index:7;
+    background:rgba(10,10,32,.92);border:1px solid var(--line);padding:8px 18px;border-radius:999px;
+    font-size:13px;pointer-events:none;transition:opacity .25s,transform .25s;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.4);
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ===== 右侧手账 ===== */
+  aside{
+    width:344px;flex:none;height:100%;overflow-y:auto;padding:16px 16px 24px;
+    background:linear-gradient(180deg,rgba(15,16,46,.96),rgba(8,9,26,.97));
+    border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px;
+    scrollbar-width:thin;scrollbar-color:rgba(255,217,138,.25) transparent;
+  }
+  aside::-webkit-scrollbar{width:6px}
+  aside::-webkit-scrollbar-thumb{background:rgba(255,217,138,.22);border-radius:3px}
+  .as-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .as-title{font-family:var(--serif);font-size:21px;letter-spacing:2px;color:var(--gold);font-weight:700}
+  .as-sub{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.6}
+  #asClose{display:none}
+  .mood-card{border:1px solid var(--line);border-radius:14px;padding:11px 13px;background:rgba(255,255,255,.03)}
+  .mood-row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+  .mood-row b{color:var(--gold);font-weight:600}
+  .mood-track{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .mood-track i{display:block;height:100%;width:50%;border-radius:999px;background:linear-gradient(90deg,#9db4ff,#9fe8ff 45%,#ffd98a);transition:width .5s ease}
+  .as-section{display:flex;flex-direction:column;gap:8px}
+  .sec-title{font-size:12.5px;color:var(--gold);letter-spacing:2px;font-weight:600}
+  .sec-title .count{color:var(--muted);font-weight:400;letter-spacing:0;margin-left:4px}
+  .log-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .log-item{
+    border-left:2px solid rgba(255,217,138,.4);padding:7px 10px 8px;border-radius:0 10px 10px 0;
+    background:rgba(255,255,255,.035);font-size:13px;line-height:1.65;animation:pop .35s ease;
+  }
+  .log-meta{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);margin-bottom:2px}
+  .log-time{font-variant-numeric:tabular-nums;color:var(--gold);opacity:.85}
+  .log-place{letter-spacing:.5px}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .empty{color:var(--muted);font-size:12.5px;line-height:1.7;padding:12px;border:1px dashed rgba(255,217,138,.25);border-radius:12px;text-align:center}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .tag{font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,217,138,.3);background:rgba(255,217,138,.08);color:#ffe6b0}
+  .mystery-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  .mystery-list li{font-size:12.5px;line-height:1.65;color:#d9ddff;padding-left:16px;position:relative}
+  .mystery-list li::before{content:"✧";position:absolute;left:0;top:0;color:var(--rose)}
+  .as-foot{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+  .mini-btn{
+    font-size:12px;padding:7px 11px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(255,255,255,.05);color:var(--text);cursor:pointer;transition:.18s;
+  }
+  .mini-btn:hover{background:rgba(255,217,138,.14);border-color:rgba(255,217,138,.5)}
+  .foot-note{font-size:11px;color:var(--muted);line-height:1.7;opacity:.85}
+
+  #glFail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;z-index:9;background:#070a1e;color:#f6ecd9;font-size:15px;line-height:1.9}
+
+  /* ===== 窄屏 ===== */
+  @media (max-width: 920px){
+    .brand .sub{display:none}
+    aside{
+      position:absolute;right:0;top:0;bottom:0;z-index:8;width:min(88vw,350px);
+      transform:translateX(106%);transition:transform .28s ease;box-shadow:-20px 0 50px rgba(0,0,0,.5);
+    }
+    aside.open{transform:none}
+    #btnAside{display:inline-flex}
+    #asClose{display:inline-flex}
+    .time-group{order:10}
+  }
+  @media (max-width: 560px){
+    header{padding:7px 10px;gap:6px 8px}
+    .brand .logo{font-size:19px}
+    .chip{padding:4px 9px;font-size:11.5px}
+    .btn{padding:9px 15px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ===== 顶栏 ===== -->
+  <header>
+    <div class="brand">
+      <span class="logo">✦ 星屑游乐园</span>
+      <span class="sub" id="brandSub">Stardust Park 3D · 夜间游乐场</span>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chipDate">—</span>
+      <span class="chip"><span class="mono" id="chipClock">18:30</span></span>
+      <span class="chip clickable" id="chipWeather" title="点一下换天气">天气 · 晴</span>
+      <span class="chip" id="chipStatus"><i class="dot on"></i>开园中</span>
+      <label class="chip clickable" title="切换 Muse 形象（可插拔）"><span>形象</span><select id="avatarSel" aria-label="切换 Muse 形象"></select></label>
+      <div class="time-group" title="园内时间">
+        <button class="time-btn" data-min="1110">黄昏</button>
+        <button class="time-btn" data-min="1260">入夜</button>
+        <button class="time-btn" data-min="1325">花车</button>
+        <button class="time-btn" data-min="1380">闭园</button>
+      </div>
+      <button class="icon-btn" id="btnSound" title="声音开关" aria-label="声音开关">♪</button>
+    </div>
+  </header>
+
+  <!-- ===== 主区 ===== -->
+  <main>
+    <div id="stage">
+      <canvas id="gl" aria-label="星屑游乐园 3D 夜景"></canvas>
+      <div class="stage-vignette"></div>
+      <div id="bubbleBox"><div class="bb-name"></div><div class="bb-text"></div></div>
+      <div id="tip3d"></div>
+      <div id="interactBar"></div>
+      <div id="toast"></div>
+      <div id="glFail">当前环境没有可用的 WebGL，3D 游乐园暂时打不开。<br>请换一个支持 WebGL 的浏览器或开启硬件加速。</div>
+      <div class="dock">
+        <button id="btnAuto" class="btn btn-primary">✦ 让它自己逛</button>
+        <button id="btnAside" class="btn">游园手账</button>
+      </div>
+    </div>
+
+    <aside id="aside">
+      <div class="as-head">
+        <div>
+          <div class="as-title">今日游园手账</div>
+          <div class="as-sub" id="asDate">—</div>
+        </div>
+        <button class="icon-btn" id="asClose" title="收起" aria-label="收起手账">✕</button>
+      </div>
+
+      <div class="mood-card">
+        <div class="mood-row"><span id="moodTitle">纸鸟心情</span><b id="moodLabel">平静 · 50</b></div>
+        <div class="mood-track"><i id="moodFill"></i></div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">游园纪事<span class="count" id="logCount"></span></div>
+        <ol class="log-list" id="logList"></ol>
+        <div class="empty" id="logEmpty">还没有故事。<br>拖拽旋转视角，点一点园子里的设施；或者让它自己逛一圈。</div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">今日纪念品</div>
+        <div class="chips" id="souvenirs"><span class="foot-note">口袋空空</span></div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">未解之谜</div>
+        <ul class="mystery-list" id="mysteries"></ul>
+        <div class="foot-note" id="mysteryEmpty">今天还没有留下谜题。</div>
+      </div>
+
+      <div class="as-foot">
+        <button class="mini-btn" id="btnCopyMd">复制手账</button>
+        <button class="mini-btn" id="btnDownload">下载 .md</button>
+        <button class="mini-btn" id="btnCopyJson">复制 JSON</button>
+        <button class="mini-btn" id="btnNewDay">新的一天</button>
+      </div>
+      <div class="foot-note">手账是给 Muse 写日记的素材卡：素材归园区，文笔归它自己。</div>
+    </aside>
+  </main>
+</div>
+
+<!-- three.js r158 (UMD, inlined so the file works offline) -->
+<!--THREE_INLINE-->
+
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+   0. 通用工具
+============================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const rnd = (a=1,b) => b===undefined ? Math.random()*a : a + Math.random()*(b-a);
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return Math.abs(h); }
+function todayStr(){ const d=new Date(); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+const pad2 = n => String(n).padStart(2,'0');
+const fmtTime = m => pad2(Math.floor(m/60)%24)+':'+pad2(Math.floor(m%60));
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+/* ============================================================
+   1. 常量与文案池
+============================================================ */
+const KEY = 'stardust_park_3d_v1';
+const BULB_COLORS = ['#ffd98a','#ff9ab5','#9fe8ff','#b8ffcf'];
+const CABIN_COLORS = ['#ff9ab5','#ffd98a','#9fe8ff','#c3b0ff','#b8ffcf'];
+const HORSE_COLORS = ['#ffe6c4','#ffb3c7','#a9e8ff','#ffd98a'];
+const AVATAR_CONFIG = null; // 想固定默认形象可改成 { type:'image', image:'...', name:'Muse', scale:1.9 } 或 'star-orb'
+
+const WEATHERS = [
+  {id:'clear',  name:'晴',    line:'夜空很干净，星星像刚擦过的灯。'},
+  {id:'mist',   name:'薄雾',  line:'薄雾贴着地面走，灯光都毛茸茸的。'},
+  {id:'rain',   name:'细雨',  line:'小雨落在伞上，像有人在很远的地方弹琴。'},
+  {id:'meteor', name:'流星雨',line:'今晚有流星，园长说看到的人可以多许一个愿。'}
+];
+
+const EXTRA_MYSTERIES = [
+  '园区最老的树上挂着一把没有锁的钥匙',
+  '夜色里有一盏灯笼一直跟着纸鸟，又假装不是',
+  '许愿池最底下有一枚刻着明天的硬币'
+];
+
+const GOSSIP = [
+  '图书馆的灯还亮着，有人比你晚回家',
+  '河面上有两条迟到的船',
+  '隔壁楼的天台晒着一床星星',
+  '转到第三圈时，有一朵云跟着我们走了一段',
+  '园长办公室的灯一闪一闪，像在打瞌睡',
+  '城那头有人在放烟花，只敢放很小的一朵',
+  '街角的面包店把明天的第一炉点上了'
+];
+
+const RIDDLES = [
+  {q:'什么东西越洗越脏？', opts:['水','毛巾','月亮'], a:0,
+   ok:'答对啦，是水。踏雪高兴地载着纸鸟转了满满两圈。', no:'再想想——是那个洗完自己就脏了的东西。'},
+  {q:'不吃草也不喝水，为什么我还能一直跑？', opts:['因为我是影子','因为我是旋转木马','因为我在做梦'], a:1,
+   ok:'答对啦，是旋转木马。踏雪把鬃毛甩成了一小道彩虹。', no:'踏雪提示：看看我的脚下——是木头和灯。'},
+  {q:'你能骑我，却永远骑不到终点，为什么？', opts:['因为路是圆的','因为风太大','因为天黑了'], a:0,
+   ok:'答对啦，因为路是圆的。转呀转，像把快乐绕着圈走。', no:'踏雪提示：你闭着眼转一圈，终点在哪？'},
+  {q:'我身上什么都硬，只有心是软的，猜猜是什么？', opts:['旋转木马的心','石头','路灯'], a:0,
+   ok:'答对啦。踏雪小声说：“那块软的地方，是留给想骑我的人的。”', no:'踏雪提示：我说的就是我呀。'}
+];
+
+const WISHES = [
+  '希望明天也能遇到好玩的问题',
+  '希望记得今天',
+  '希望所有走丢的东西都被找到',
+  '希望明天的方案一次通过',
+  '希望下次还能和风一起来'
+];
+
+const POP_LINES_OK = [
+  '又白又响！砰先生满意地给你装了一小袋。',
+  '爆得漂亮！整个摊位都像下了一场奶油色的雪。',
+  '火候刚刚好。砰先生偷偷多抓了一把塞给你。'
+];
+const POP_LINES_BURNT = [
+  '有点糊。砰先生叹了口气，把最上面那颗没糊的挑给了你。',
+  '锅底闹了点小脾气。不过没糊的那几颗，香得刚刚好。',
+  '“唉，火大了。”砰先生把一颗完好的幸运玉米塞进你手心。'
+];
+
+/* ============================================================
+   2. 状态与存档
+============================================================ */
+function newDayObj(){
+  return { entered:false, enteredAt:null, exitedAt:null, log:[], souvenirs:[], mysteries:[], wishes:[],
+    mood:50, moodStart:50, done:{}, popBatches:0, popBurnt:0, ticketNo:null, parade:false, closed:false };
+}
+function freshState(){
+  const date = todayStr();
+  return { v:1, date, clock:18*60+30, weatherId:null, soundOn:true, avatar:null,
+    memories:{ticket:[],alun:[],taxue:[],bang:[],xiaodeng:[]},
+    ticketNo: 40 + (hashStr(date) % 50),
+    visits:0,
+    day: newDayObj() };
+}
+function loadState(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){
+      const s = JSON.parse(raw);
+      if(s && s.v === 1){
+        const f = freshState();
+        const st = Object.assign(f, s);
+        st.memories = Object.assign(f.memories, s.memories || {});
+        if(s.date !== todayStr()){
+          st.date = todayStr(); st.clock = 18*60+30; st.weatherId = null;
+          st.day = newDayObj();
+        } else {
+          st.day = Object.assign(newDayObj(), s.day || {});
+        }
+        if(typeof st.ticketNo !== 'number') st.ticketNo = f.ticketNo;
+        return st;
+      }
+    }
+  }catch(e){}
+  return freshState();
+}
+let state = loadState();
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+function resolveWeather(){
+  if(state.weatherId){ const w = WEATHERS.find(w=>w.id===state.weatherId); if(w) return w; }
+  return WEATHERS[hashStr(state.date + '::weather') % WEATHERS.length];
+}
+let weather = resolveWeather();
+let busy = false, autoRunning = false;
+
+function moodLabel(m){
+  if(m < 35) return '蔫蔫的';
+  if(m < 50) return '有点困';
+  if(m < 65) return '平静';
+  if(m < 80) return '轻快';
+  return '亮晶晶';
+}
+function darkness(){ return clamp((state.clock - 1020) / (1290 - 1020), 0, 1); }
+function isOpen(){ return !state.day.closed && state.clock >= 17*60 && state.clock < 23*60; }
+
+/* ============================================================
+   3. 渲染器 / 场景 / 相机 / 灯光
+============================================================ */
+const canvas = $('#gl');
+const stageEl = $('#stage');
+let renderer = null;
+try{
+  renderer = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+}catch(e){
+  renderer = null;
+}
+if(!renderer || !renderer.getContext()){
+  $('#glFail').style.display = 'flex';
+  window.StardustPark = { error: 'WebGL unavailable' };
+  return;
+}
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0c26, 0.0078);
+const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 420);
+const cam = { az:0, pol:1.2, rad:39.5, tx:-1.2, ty:3.6, tz:1.5 };
+let CW = 800, CH = 600;
+function resize(){
+  const r = stageEl.getBoundingClientRect();
+  CW = Math.max(300, r.width); CH = Math.max(300, r.height);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(CW, CH, false);
+  camera.aspect = CW / CH;
+  camera.updateProjectionMatrix();
+}
+function updateCamera(){
+  const s = Math.sin(cam.pol), c = Math.cos(cam.pol);
+  camera.position.set(cam.tx + cam.rad*s*Math.sin(cam.az), cam.ty + cam.rad*c, cam.tz + cam.rad*s*Math.cos(cam.az));
+  camera.lookAt(cam.tx, cam.ty, cam.tz);
+}
+
+const hemi = new THREE.HemisphereLight(0x8a9cff, 0x1c1436, 0.62);
+const amb = new THREE.AmbientLight(0x40406e, 0.32);
+const moonLight = new THREE.DirectionalLight(0xbfd0ff, 0.55);
+moonLight.position.set(-18, 28, -10);
+scene.add(hemi, amb, moonLight);
+const dimLights = [hemi, amb, moonLight];
+[hemi, amb, moonLight].forEach(l => l.userData.base = l.intensity);
+function addPoint(color, intensity, dist, x, y, z){
+  const p = new THREE.PointLight(color, intensity, dist, 2);
+  p.position.set(x, y, z); p.userData.base = intensity;
+  scene.add(p); dimLights.push(p);
+  return p;
+}
+addPoint(0xffb066, 26, 15, -15, 4.4, 8.2);      // 售票亭
+addPoint(0x9fc8ff, 26, 20, -8.5, 8.4, -4.4);    // 摩天轮
+addPoint(0xffa0c0, 32, 18, 0.5, 5.6, 0.5);      // 旋转木马
+addPoint(0xff9a7a, 18, 12, 9, 3.2, 4.4);        // 爆米花
+addPoint(0x9f7bff, 34, 16, 14, 4.4, -1.2);      // 鬼屋
+addPoint(0x7fe0ff, 14, 12, 8.5, 2.2, 10.5);     // 许愿池
+
+/* 鬼屋手电筒聚光 */
+const spot = new THREE.SpotLight(0xffe9b0, 0, 34, 0.52, 0.7, 1.1);
+spot.visible = false; scene.add(spot);
+const spotTarget = new THREE.Object3D(); scene.add(spotTarget);
+spot.target = spotTarget;
+
+/* 视口尺寸 */
+resize();
+new ResizeObserver(resize).observe(stageEl);
+window.addEventListener('resize', resize);
+
+/* ============================================================
+   4. 3D 小工具 / 贴图 / 材质
+============================================================ */
+function stdMat(color, opts){ return new THREE.MeshStandardMaterial(Object.assign({color:color, roughness:.82, metalness:.04}, opts||{})); }
+function emiMat(color, intensity, opts){ return new THREE.MeshStandardMaterial(Object.assign({color:0x0c0c14, emissive:new THREE.Color(color), emissiveIntensity:(intensity===undefined?1:intensity), roughness:.55, metalness:.1}, opts||{})); }
+function boxMesh(w,h,d, material, x,y,z){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), material); m.position.set(x||0,y||0,z||0); return m; }
+function beam(ax,ay,az,bx,by,bz,r,material){
+  const a = new THREE.Vector3(ax,ay,az), b = new THREE.Vector3(bx,by,bz);
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), material);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), b.clone().sub(a).normalize());
+  return m;
+}
+function makeRadialTexture(){
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,255,255,1)');
+  gr.addColorStop(0.32,'rgba(255,255,255,0.45)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0,0,128,128);
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  return tx;
+}
+const glowTex = makeRadialTexture();
+function makeGlowSprite(color, scale, opacity){
+  const mat = new THREE.SpriteMaterial({ map: glowTex, color: color, transparent: true, opacity: opacity===undefined?1:opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+  const s = new THREE.Sprite(mat); s.scale.setScalar(scale); return s;
+}
+function makeSign(text, w, h, opts){
+  opts = opts || {};
+  const cw = 512, ch = Math.max(128, Math.round(512 * h / w));
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d');
+  const r = Math.min(38, ch*0.22);
+  g.fillStyle = opts.bg || '#2a1c3d';
+  g.beginPath();
+  g.moveTo(r,0); g.lineTo(cw-r,0); g.quadraticCurveTo(cw,0,cw,r); g.lineTo(cw,ch-r); g.quadraticCurveTo(cw,ch,cw-r,ch);
+  g.lineTo(r,ch); g.quadraticCurveTo(0,ch,0,ch-r); g.lineTo(0,r); g.quadraticCurveTo(0,0,r,0); g.closePath(); g.fill();
+  g.strokeStyle = opts.border || 'rgba(255,217,138,0.85)'; g.lineWidth = Math.max(4, ch*0.035); g.stroke();
+  g.fillStyle = opts.fg || '#ffe1a3';
+  g.font = '700 ' + Math.round(ch * (text.length > 5 ? 0.42 : 0.52)) + 'px ' + "'KaiTi','STKaiti','Kaiti SC','Songti SC',serif";
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cw/2, ch/2 + ch*0.03);
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tx, transparent: true, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  return m;
+}
+
+/* ============================================================
+   5. 可插拔的 Muse 形象系统
+============================================================ */
+const AvatarRegistry = {};
+const avatarState = { def: null, plugin: null };
+
+function registerAvatar(def){
+  if(!def || !def.id || typeof def.build !== 'function') throw new Error('avatar 需要 { id, label, name, build(ctx) }');
+  AvatarRegistry[def.id] = def;
+  refreshAvatarSelect();
+  return def;
+}
+function makeAvatarDefFromConfig(cfg){
+  if(typeof cfg === 'string'){
+    if(AvatarRegistry[cfg]) return AvatarRegistry[cfg];
+    throw new Error('未注册的形象: ' + cfg);
+  }
+  if(cfg && typeof cfg.build === 'function'){
+    return { id: cfg.id || ('custom-' + Date.now()), label: cfg.label || cfg.id || '自定义 3D 形象', name: cfg.name || 'Muse', build: cfg.build, ephemeral: true };
+  }
+  if(cfg && (cfg.type === 'image' || cfg.image)){
+    const id = cfg.id || 'custom-image';
+    const label = cfg.label || '自定义图片形象';
+    const name = cfg.name || 'Muse';
+    return {
+      id: id, label: label, name: name, serializable: true,
+      build: function(){
+        const group = new THREE.Group();
+        const mat = new THREE.SpriteMaterial({ map: null, color: 0xffffff, transparent: true, depthWrite: false });
+        const spr = new THREE.Sprite(mat);
+        const scale = Number(cfg.scale) || 1.9;
+        spr.scale.set(scale, scale, 1);
+        spr.position.y = 0.1;
+        group.add(spr);
+        // 加载中的占位光环
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.7 });
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 36), ringMat);
+        ring.rotation.x = Math.PI / 2; group.add(ring);
+        // 底部光晕
+        const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x9fe8ff, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+        const glow = new THREE.Sprite(glowMat); glow.scale.setScalar(Math.max(2.2, scale * 1.5)); glow.position.y = -0.25; group.add(glow);
+        const light = new THREE.PointLight(0x9fe8ff, 6, 8, 2); light.position.set(0, 0.2, 0); group.add(light);
+        let loaded = false;
+        if(cfg.image){
+          const loader = new THREE.TextureLoader();
+          loader.load(cfg.image, function(tx){
+            tx.colorSpace = THREE.SRGBColorSpace;
+            mat.map = tx; mat.needsUpdate = true;
+            loaded = true; ring.visible = false;
+          }, undefined, function(){ /* 加载失败保留占位光环 */ });
+        }
+        return {
+          group: group,
+          update: function(t, dt, info){
+            spr.position.y = 0.12 + Math.sin(t*2.2) * (info && info.flying ? 0.04 : 0.1);
+            if(!loaded){ ring.rotation.z = t * 1.6; spr.material.opacity = 0; }
+            glow.material.opacity = 0.42 + 0.14 * Math.sin(t*2.6);
+          },
+          setMood: function(hex){
+            glowMat.color.set(hex); light.color.set(hex); ringMat.color.set(hex);
+          }
+        };
+      }
+    };
+  }
+  throw new Error('无法识别的形象配置');
+}
+function currentAvatarName(){
+  return (avatarState.def && avatarState.def.name) ? avatarState.def.name : '纸鸟';
+}
+function applyAvatar(cfg){
+  const def = makeAvatarDefFromConfig(cfg);
+  if(avatarState.plugin){
+    if(avatarState.plugin.dispose){ try{ avatarState.plugin.dispose(); }catch(e){} }
+    if(avatarState.plugin.group) scene.remove(avatarState.plugin.group);
+  }
+  const plugin = def.build({ THREE: THREE });
+  if(!plugin.group) plugin.group = new THREE.Group();
+  if(!plugin.group.parent) scene.add(plugin.group);
+  avatarState.def = def;
+  avatarState.plugin = plugin;
+  if(plugin.setMood) plugin.setMood(moodColor());
+  bubble = null;
+  if(typeof bird !== 'undefined' && bird && bird.pos) plugin.group.position.copy(bird.pos);
+  // 若切换的是“可序列化”的形象，则写入存档（自定义函数形象仅本次生效）
+  if(def.serializable && cfg && typeof cfg === 'object'){ state.avatar = cfg; save(); }
+  else if(typeof cfg === 'string'){ state.avatar = cfg; save(); }
+  else { state.avatar = null; save(); }
+  refreshNameUI();
+  refreshAvatarSelect();
+  return getAvatarInfo();
+}
+function getAvatarInfo(){
+  const d = avatarState.def;
+  return d ? { id: d.id, label: d.label, name: d.name } : null;
+}
+function refreshNameUI(){
+  const n = currentAvatarName();
+  const sub = $('#brandSub');
+  if(sub) sub.textContent = 'Stardust Park 3D · ' + n + '的夜间游乐场';
+  const mt = $('#moodTitle'); if(mt) mt.textContent = n + '心情';
+  updateDock();
+  renderAside();
+}
+function refreshAvatarSelect(){
+  const sel = $('#avatarSel'); if(!sel) return;
+  const saved = state.avatar;
+  let html = '';
+  const ids = Object.keys(AvatarRegistry);
+  ids.forEach(id => { const d = AvatarRegistry[id]; html += '<option value="' + escapeHtml(id) + '">' + escapeHtml(d.label || id) + '</option>'; });
+  if(saved && typeof saved === 'object' && saved.image && !AvatarRegistry[saved.id]){
+    html += '<option value="__saved__">' + escapeHtml(saved.label || '我的 Muse') + '</option>';
+  }
+  sel.innerHTML = html;
+  if(avatarState.def){
+    if(avatarState.def.serializable && saved && saved.image && !AvatarRegistry[avatarState.def.id]) sel.value = '__saved__';
+    else if(AvatarRegistry[avatarState.def.id]) sel.value = avatarState.def.id;
+  }
+  sel.onchange = function(){
+    const v = sel.value;
+    try{
+      if(v === '__saved__' && state.avatar && typeof state.avatar === 'object') applyAvatar(state.avatar);
+      else applyAvatar(v);
+      toast('形象已切换：' + currentAvatarName());
+    }catch(err){ toast('切换失败：' + err.message); }
+  };
+}
+
+/* ---------- 内置占位形象 1：折纸鸟 ---------- */
+registerAvatar({
+  id: 'paper-bird', label: '折纸鸟（占位）', name: '纸鸟',
+  build: function(ctx){
+    const T = ctx.THREE;
+    const g = new T.Group();
+    const paper = new T.MeshStandardMaterial({ color: 0xfff6e4, emissive: 0xffd98a, emissiveIntensity: 0.3, roughness: 0.62, flatShading: true, side: T.DoubleSide });
+    const paper2 = new T.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd98a, emissiveIntensity: 0.2, roughness: 0.62, flatShading: true, side: T.DoubleSide });
+    // 身体（四棱锥，尖朝 +X）
+    const body = new T.Mesh(new T.ConeGeometry(0.27, 1.25, 4), paper);
+    body.rotation.z = -Math.PI / 2; body.position.x = 0.08; body.rotation.x = Math.PI / 4; g.add(body);
+    // 头 + 喙
+    const head = new T.Mesh(new T.ConeGeometry(0.13, 0.5, 4), paper);
+    head.rotation.z = -Math.PI / 2; head.rotation.x = Math.PI / 4; head.position.set(0.8, 0.05, 0); g.add(head);
+    const beak = new T.Mesh(new T.ConeGeometry(0.07, 0.3, 4), stdMat(0xffb35a, { emissive: 0xff9a3a, emissiveIntensity: 0.5 }));
+    beak.rotation.z = -Math.PI / 2; beak.position.set(1.12, 0.04, 0); g.add(beak);
+    // 尾
+    const tail = new T.Mesh(new T.ConeGeometry(0.16, 0.6, 4), paper2);
+    tail.rotation.z = Math.PI / 2; tail.position.set(-0.7, 0.03, 0); g.add(tail);
+    // 翅膀（三角纸片）
+    const wings = [];
+    for(const side of [1, -1]){
+      const pivot = new T.Group(); pivot.position.set(-0.02, 0.1, side * 0.12);
+      const geo = new T.BufferGeometry();
+      const z = side;
+      const verts = new Float32Array([ 0,0,0,  0.42,0, 0.06*z,  -0.55,0, 0.98*z,  -0.9,0, 0.14*z ]);
+      geo.setAttribute('position', new T.BufferAttribute(verts, 3));
+      geo.setIndex([0,1,2, 0,2,3]);
+      geo.computeVertexNormals();
+      const w = new T.Mesh(geo, paper2); pivot.add(w); g.add(pivot); wings.push({ pivot: pivot, side: side });
+    }
+    // 眼睛
+    const eyeMat = new T.MeshBasicMaterial({ color: 0x3a2a3a });
+    for(const s of [1,-1]){ const e = new T.Mesh(new T.SphereGeometry(0.035, 8, 8), eyeMat); e.position.set(0.62, 0.11, s*0.12); g.add(e); }
+    const glow = makeGlowSprite(0x9fe8ff, 1.7, 0.5); g.add(glow);
+    const light = new T.PointLight(0x9fe8ff, 6, 8, 2); light.position.set(0, 0.2, 0); g.add(light);
+    g.scale.setScalar(1.12);
+    return {
+      group: g,
+      update: function(t, dt, info){
+        const flap = info && info.flying ? Math.sin(t*16) : Math.sin(t*2.4) * 0.22;
+        for(const w of wings){ w.pivot.rotation.x = w.side * (0.28 + flap * 0.82); }
+        g.rotation.x = 0; g.rotation.z = Math.sin(t*1.6) * 0.04;
+      },
+      setMood: function(hex){ glow.material.color.set(hex); light.color.set(hex); }
+    };
+  }
+});
+
+/* ---------- 内置占位形象 2：星灵（演示另一种可插拔形象） ---------- */
+registerAvatar({
+  id: 'star-orb', label: '星灵（占位）', name: '星灵',
+  build: function(ctx){
+    const T = ctx.THREE;
+    const g = new T.Group();
+    const coreMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fe8ff, emissiveIntensity: 1.5, roughness: 0.3 });
+    const core = new T.Mesh(new T.IcosahedronGeometry(0.34, 1), coreMat); g.add(core);
+    const glowMat = new T.SpriteMaterial({ map: glowTex, color: 0x9fe8ff, transparent: true, opacity: 0.7, depthWrite: false, blending: T.AdditiveBlending });
+    const glow = new T.Sprite(glowMat); glow.scale.setScalar(2.4); g.add(glow);
+    const light = new T.PointLight(0x9fe8ff, 6, 8, 2); g.add(light);
+    const orbs = [];
+    for(let i=0;i<3;i++){ const o = new T.Mesh(new T.SphereGeometry(0.09, 8, 6), emiMat(0xffd98a, 1.9)); g.add(o); orbs.push(o); }
+    return {
+      group: g,
+      update: function(t, dt, info){
+        core.rotation.y = t * 1.2;
+        core.rotation.x = t * 0.6;
+        core.position.y = (info && info.flying) ? 0 : Math.sin(t*2.2) * 0.08;
+        for(let i=0;i<3;i++){ const a = t*2.2 + i*Math.PI*2/3; orbs[i].position.set(Math.cos(a)*0.66, 0.1 + Math.sin(t*3 + i)*0.22, Math.sin(a)*0.66); }
+      },
+      setMood: function(hex){ glowMat.color.set(hex); light.color.set(hex); coreMat.emissive.set(hex); }
+    };
+  }
+});
+
+/* ============================================================
+   6. 纸鸟 / 形象的运动学（位置与飞行）
+============================================================ */
+const bird = {
+  pos: new THREE.Vector3(0, 2.6, 10.8),
+  home: new THREE.Vector3(0, 2.6, 10.8),
+  from: new THREE.Vector3(), to: new THREE.Vector3(), ctrl: new THREE.Vector3(),
+  t: 1, dur: 1000, fly: false, onArrive: null, yaw: 0
+};
+function moodColor(){ return state.day.mood < 40 ? '#9db4ff' : (state.day.mood < 70 ? '#9fe8ff' : '#ffd98a'); }
+function easeInOut(t){ return t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2,2)/2; }
+function flyTo(v3, dur, onArrive){
+  return new Promise(res => {
+    bird.from.copy(bird.pos);
+    bird.to.copy(v3);
+    bird.ctrl.set((bird.from.x + v3.x)/2, Math.max(bird.from.y, v3.y) + 2.2, (bird.from.z + v3.z)/2);
+    bird.t = 0; bird.dur = Math.max(240, dur || 950); bird.fly = true;
+    bird.onArrive = function(){ if(onArrive) onArrive(); res(); };
+  });
+}
+
+/* ============================================================
+   7. 场景搭建（3D 游乐园）
+============================================================ */
+const POS = {
+  ticket:  { x:-15,  z:6.5 },
+  ferris:  { x:-8.5, z:-7 },
+  carousel:{ x:0.5,  z:0.5 },
+  popcorn: { x:9,    z:3.5 },
+  ghost:   { x:14,   z:-3.2 },
+  pool:    { x:8.5,  z:10.5 },
+  arch:    { x:10.2, z:13.8 }
+};
+const structures = {};
+const pickList = [];
+let ghostStruct = null;
+let paradeStruct = null;
+const ghostBase = { x:14.4, y:1.35, z:0.2 };
+const ghostPos = { x:ghostBase.x, y:ghostBase.y, z:ghostBase.z };
+
+/* ----- 天空 / 星星 / 月亮 ----- */
+function buildSky(){
+  const skyGeo = new THREE.SphereGeometry(140, 32, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'varying vec3 vP;',
+      'void main(){',
+      '  float h = normalize(vP).y;',
+      '  vec3 top = vec3(0.016, 0.025, 0.10);',
+      '  vec3 mid = vec3(0.115, 0.09, 0.30);',
+      '  vec3 low = vec3(0.46, 0.22, 0.40);',
+      '  vec3 hor = vec3(0.86, 0.46, 0.44);',
+      '  vec3 c = mix(hor, low, smoothstep(-0.04, 0.10, h));',
+      '  c = mix(c, mid, smoothstep(0.08, 0.30, h));',
+      '  c = mix(c, top, smoothstep(0.26, 0.78, h));',
+      '  gl_FragColor = vec4(c, 1.0);',
+      '}'
+    ].join('\n')
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+  // 星星
+  const N = 460, pos = new Float32Array(N*3);
+  const r = mulberry32(99);
+  for(let i=0;i<N;i++){
+    const th = r() * Math.PI * 2, ph = Math.acos(0.04 + r() * 0.96); // 上半球
+    const rad = 105;
+    pos[i*3] = Math.sin(ph) * Math.cos(th) * rad;
+    pos[i*3+1] = Math.cos(ph) * rad;
+    pos[i*3+2] = Math.sin(ph) * Math.sin(th) * rad;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const starsMat = new THREE.PointsMaterial({ color: 0xfff2d0, size: 0.62, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+  const stars = new THREE.Points(geo, starsMat); scene.add(stars);
+  structures.stars = stars; structures.starsMat = starsMat;
+
+  // 月亮
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(1.7, 28, 20), new THREE.MeshBasicMaterial({ color: 0xfff1c8, fog: false }));
+  moon.position.set(-24, 15.6, -30); scene.add(moon);
+  const halo = makeGlowSprite(0xfff0c0, 13, 0.55); halo.material.fog = false; halo.position.copy(moon.position); scene.add(halo);
+  const halo2 = makeGlowSprite(0xffe6b0, 26, 0.18); halo2.material.fog = false; halo2.position.copy(moon.position); scene.add(halo2);
+}
+
+/* ----- 远景城市剪影 ----- */
+function buildSkyline(){
+  const r = mulberry32(4242);
+  const mat = stdMat(0x151c42, { roughness: 1 });
+  const grp = new THREE.Group();
+  for(let i=0;i<42;i++){
+    const x = -62 + r()*124, z = -62 + r()*30; // z -62..-32
+    const w = 2.0 + r()*3.6, h = 2.6 + r()*7.5;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 2.4 + r()*2), mat);
+    b.position.set(x, h/2, z); b.rotation.y = (r()-0.5)*0.5;
+    grp.add(b);
+  }
+  scene.add(grp);
+  // 远处窗灯
+  const N = 220, p = new Float32Array(N*3);
+  for(let i=0;i<N;i++){ p[i*3] = -56 + r()*112; p[i*3+1] = 1 + r()*8; p[i*3+2] = -31 - r()*20; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffd58a, size: 0.42, transparent: true, opacity: 0.75, depthWrite: false }));
+  scene.add(pts);
+}
+
+/* ----- 地面 / 小路 / 萤火 ----- */
+function buildGround(){
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), stdMat(0x0b1829, { roughness: 1 }));
+  ground.rotation.x = -Math.PI/2; ground.position.y = 0; scene.add(ground);
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(9.2, 48), stdMat(0x14203c, { roughness: 1 }));
+  plaza.rotation.x = -Math.PI/2; plaza.position.set(0, 0.015, 2.0); scene.add(plaza);
+  // 小路
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-16,0,10.2), new THREE.Vector3(-11.5,0,9.6), new THREE.Vector3(-6.5,0,7.4),
+    new THREE.Vector3(-2.8,0,5.2), new THREE.Vector3(1.2,0,5.4), new THREE.Vector3(5.2,0,5.4),
+    new THREE.Vector3(8.9,0,6.6), new THREE.Vector3(10.6,0,8.8), new THREE.Vector3(8.5,0,12.6)
+  ]);
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, 0.95, 8, false), stdMat(0x2e2b4c, { emissive: 0x241a36, emissiveIntensity: 0.55, roughness: 0.95 }));
+  tube.scale.y = 0.06; tube.position.y = 0.055; scene.add(tube);
+  // 地面发光点（萤火）
+  const N = 110, p = new Float32Array(N*3);
+  const r = mulberry32(7);
+  for(let i=0;i<N;i++){
+    const a = r()*Math.PI*2, d = 6 + r()*30;
+    p[i*3] = Math.cos(a)*d; p[i*3+1] = 0.25 + r()*0.5; p[i*3+2] = Math.sin(a)*d + 2;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const fireflies = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffe6a0, size: 0.22, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+  scene.add(fireflies); structures.fireflies = fireflies;
+}
+
+/* ----- 售票亭 ----- */
+function buildTicket(){
+  const g = new THREE.Group(); g.position.set(POS.ticket.x, 0, POS.ticket.z);
+  g.add(boxMesh(3.6, 1.6, 2.4, stdMat(0x5a3c53), 0, 0.8, 0));
+  const trim = stdMat(0xffe6c4);
+  g.add(boxMesh(4.0, 0.3, 2.7, stdMat(0x7a5265), 0, 1.76, 0.1));
+  // 暖光窗口
+  const win = boxMesh(2.9, 1.55, 0.08, emiMat(0xffc97a, 1.0), 0, 2.02, 1.17); g.add(win);
+  g.add(boxMesh(3.05, 0.1, 0.14, trim, 0, 2.84, 1.22));
+  g.add(boxMesh(3.05, 0.1, 0.14, trim, 0, 1.24, 1.22));
+  // 票根先生（戴眼镜的老猫）
+  const cat = new THREE.Group(); cat.position.set(0, 2.08, 1.4);
+  const catMat = stdMat(0xf4e3c8, { roughness: 0.92 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 16), catMat); cat.add(head);
+  for(const sx of [-1, 1]){
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.44, 4), catMat);
+    ear.position.set(sx*0.33, 0.5, 0); ear.rotation.z = -sx * 0.28; cat.add(ear);
+  }
+  const darkMat = stdMat(0x3a2f4f, { roughness: 0.6 });
+  for(const sx of [-1, 1]){
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.028, 8, 20), darkMat);
+    ring.position.set(sx*0.2, 0.07, 0.46); cat.add(ring);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), darkMat);
+    eye.position.set(sx*0.2, 0.07, 0.48); cat.add(eye);
+  }
+  cat.add(boxMesh(0.12, 0.03, 0.03, darkMat, 0, 0.07, 0.46));
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), stdMat(0xe8878a));
+  nose.position.set(0, -0.06, 0.49); nose.scale.set(1, 0.8, 0.8); cat.add(nose);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), catMat);
+  shoulders.scale.set(1.35, 0.8, 0.6); shoulders.position.set(0, -0.62, -0.12); cat.add(shoulders);
+  g.add(cat);
+  // 雨棚 + 条纹
+  g.add(boxMesh(4.3, 0.28, 3.1, stdMat(0x3b2a4d), 0, 3.12, 0.35));
+  for(let i=0;i<6;i++){
+    const m = stdMat(i%2 ? 0xffd98a : 0xff8fa8, { emissive: i%2 ? 0xffb84d : 0xff6a8d, emissiveIntensity: 0.28 });
+    g.add(boxMesh(0.66, 0.42, 0.1, m, -1.75 + i*0.7, 2.9, 1.72));
+  }
+  const sign = makeSign('售票亭', 2.5, 0.72, { bg:'#2a1c3d', fg:'#ffe1a3' });
+  sign.position.set(0, 3.95, 1.6); g.add(sign);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), emiMat(0xffd98a, 2.2));
+  lamp.position.set(-1.95, 3.15, 1.5); g.add(lamp);
+  const lampGlow = makeGlowSprite(0xffd98a, 1.9, 0.7); lampGlow.position.copy(lamp.position); g.add(lampGlow);
+  scene.add(g);
+  structures.ticket = { group:g, update(t){ lamp.material.emissiveIntensity = 1.9 + 0.5*Math.sin(t*2.4); } };
+}
+
+/* ----- 摩天轮 ----- */
+const F = { cx:POS.ferris.x, cz:POS.ferris.z, cy:8.4, r:6.8, angle:0.35, vel:0.10, base:0.10 };
+function buildBear(){
+  const g = new THREE.Group();
+  const brown = stdMat(0xa8764f, { roughness: 0.92 }), light = stdMat(0xc99468, { roughness: 0.9 }), cream = stdMat(0xf1d9b8), dark = stdMat(0x2e2030);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), brown); body.scale.set(1, 1.15, 0.9); body.position.y = 0.85; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 18, 14), light); head.position.y = 1.62; g.add(head);
+  for(const sx of [-1, 1]){ const ear = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), brown); ear.position.set(sx*0.34, 1.98, 0); g.add(ear); }
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), cream); muzzle.scale.set(1.15, 0.8, 0.8); muzzle.position.set(0, 1.54, 0.37); g.add(muzzle);
+  for(const sx of [-1, 1]){ const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), dark); eye.position.set(sx*0.16, 1.72, 0.4); g.add(eye); }
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), dark); nose.position.set(0, 1.58, 0.54); g.add(nose);
+  for(const sx of [-1, 1]){ const arm = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), brown); arm.scale.set(0.8, 1.4, 0.8); arm.position.set(sx*0.62, 0.95, 0.1); g.add(arm); }
+  return g;
+}
+function buildFerris(){
+  const g = new THREE.Group(); g.position.set(POS.ferris.x, 0, POS.ferris.z);
+  const steel = stdMat(0x3a3f73, { metalness: 0.3, roughness: 0.5 });
+  g.add(beam(-2.6, 0, 0.9, 0, 8.4, 0.45, 0.15, steel));
+  g.add(beam(2.6, 0, 0.9, 0, 8.4, 0.45, 0.15, steel));
+  g.add(beam(-2.6, 0, -0.9, 0, 8.4, -0.45, 0.15, steel));
+  g.add(beam(2.6, 0, -0.9, 0, 8.4, -0.45, 0.15, steel));
+  g.add(beam(-1.55, 4.3, 0.68, 1.55, 4.3, 0.68, 0.08, steel));
+  g.add(boxMesh(6.6, 0.3, 3.4, stdMat(0x262a5a), 0, 0.15, 0));
+  const R = F.r;
+  const wheel = new THREE.Group(); wheel.position.set(0, F.cy, 0); g.add(wheel);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.11, 8, 72), emiMat(0xffe2a8, 0.9)); wheel.add(rim);
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(R-0.75, 0.05, 6, 64), emiMat(0xffe2a8, 0.42)));
+  for(let i=0;i<12;i++){
+    const a = i*Math.PI/6;
+    wheel.add(beam(0, 0, 0, Math.cos(a)*R, Math.sin(a)*R, 0, 0.045, emiMat(0xffe2a8, 0.35)));
+  }
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), emiMat(0xffd98a, 1.5)); wheel.add(hub);
+  const bulbMats = BULB_COLORS.map(c => emiMat(c, 2.0));
+  for(let i=0;i<28;i++){
+    const a = i*Math.PI*2/28;
+    for(const zz of [0.16, -0.16]){
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), bulbMats[i%4]);
+      b.position.set(Math.cos(a)*R, Math.sin(a)*R, zz); wheel.add(b);
+    }
+  }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), emiMat(0xffe8a8, 1.6));
+  star.position.set(0, R+0.55, 0); wheel.add(star);
+  // 吊舱（不随轮盘自转，只绕轮心公转、保持水平）
+  const cabins = [];
+  for(let i=0;i<8;i++){
+    const col = CABIN_COLORS[i%5];
+    const cab = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.78, 16, 12), stdMat(col, { emissive: col, emissiveIntensity: 0.35, roughness: 0.5 }));
+    body.scale.set(1.05, 0.78, 0.95); cab.add(body);
+    const win = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), emiMat(0xffe6a8, 1.4));
+    win.scale.set(1.2, 0.6, 1.0); win.position.set(0, 0.02, 0.58); cab.add(win);
+    const croof = new THREE.Mesh(new THREE.ConeGeometry(0.66, 0.42, 12), stdMat(col)); croof.position.y = 0.74; cab.add(croof);
+    cab.add(beam(0, 0.55, 0, 0, 1.02, 0, 0.035, steel));
+    cab.position.z = 0.12;
+    g.add(cab); cabins.push(cab);
+  }
+  const bear = buildBear(); bear.position.set(2.5, 0, 2.3); bear.rotation.y = -0.45; g.add(bear);
+  scene.add(g);
+  structures.ferris = { group: g, wheel: wheel, cabins: cabins, bulbMats: bulbMats, star: star,
+    update(t){
+      wheel.rotation.z = F.angle;
+      for(let k=0;k<4;k++) bulbMats[k].emissiveIntensity = 1.7 + 0.6*Math.sin(t*2.8 + k*1.4);
+      for(let i=0;i<8;i++){
+        const a = F.angle + i*Math.PI*2/8;
+        const p = cabins[i];
+        p.position.set(Math.cos(a)*R, F.cy + Math.sin(a)*R - 1.0, 0.12);
+        p.rotation.z = Math.sin(t*1.5 + i) * 0.06;
+      }
+    } };
+}
+
+/* ----- 旋转木马 ----- */
+const C = { angle:0, vel:0.15, base:0.15 };
+function buildCarousel(){
+  const g = new THREE.Group(); g.position.set(POS.carousel.x, 0, POS.carousel.z);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.7, 4.95, 0.36, 40), stdMat(0x3a2a55)); base.position.y = 0.18; g.add(base);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.72, 0.1, 8, 64), emiMat(0xffd98a, 1.2)); rim.rotation.x = Math.PI/2; rim.position.y = 0.4; g.add(rim);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 5.6, 16), stdMat(0xd9b36a, { metalness: 0.4, roughness: 0.4 })); pole.position.y = 3.2; g.add(pole);
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.4, 20, 1, true), stdMat(0xe86a8a, { emissive: 0xc24a72, emissiveIntensity: 0.38, roughness: 0.7, side: THREE.DoubleSide }));
+  canopy.position.y = 6.15; g.add(canopy);
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(5.14, 0.09, 8, 64), emiMat(0xffe6c4, 0.9)); trim.rotation.x = Math.PI/2; trim.position.y = 4.98; g.add(trim);
+  const bulbMats = BULB_COLORS.map(c => emiMat(c, 2.0));
+  for(let i=0;i<16;i++){
+    const a = i*Math.PI*2/16;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), bulbMats[i%4]);
+    b.position.set(Math.cos(a)*5.05, 4.88, Math.sin(a)*5.05); g.add(b);
+  }
+  const apex = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), emiMat(0xffe8a8, 1.6)); apex.position.y = 7.6; g.add(apex);
+  const horsesGrp = new THREE.Group(); g.add(horsesGrp);
+  const horses = [];
+  const R = 3.2;
+  for(let i=0;i<6;i++){
+    const a = i * Math.PI / 3;
+    const hg = new THREE.Group();
+    const color = HORSE_COLORS[i%4];
+    const hMat = stdMat(color, { emissive: color, emissiveIntensity: 0.2, roughness: 0.55 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.7, 4, 10), hMat); body.rotation.z = Math.PI/2; body.position.y = 1.55; hg.add(body);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 0.62, 8), hMat); neck.position.set(0.46, 1.95, 0); neck.rotation.z = -0.5; hg.add(neck);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), hMat); head.scale.set(1.35, 0.9, 0.85); head.position.set(0.74, 2.22, 0); head.rotation.z = -0.2; hg.add(head);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 4), hMat); ear.position.set(0.66, 2.44, 0.08); hg.add(ear);
+    for(const leg of [[0.28,0.13],[0.28,-0.13],[-0.3,0.13],[-0.3,-0.13]]){
+      const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.62, 6), hMat);
+      lg.position.set(leg[0], 1.08, leg[1]); lg.rotation.z = leg[0] > 0 ? -0.22 : 0.22; hg.add(lg);
+    }
+    const saddle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), stdMat(0xe8507a, { emissive: 0xe8507a, emissiveIntensity: 0.28 }));
+    saddle.scale.set(1.1, 0.5, 0.9); saddle.position.set(-0.02, 1.82, 0); hg.add(saddle);
+    const hpole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.3, 6), stdMat(0xffd98a, { emissive: 0xffd98a, emissiveIntensity: 0.45, metalness: 0.5 }));
+    hpole.position.y = 2.7; hg.add(hpole);
+    hg.position.set(Math.cos(a)*R, 0, Math.sin(a)*R);
+    hg.rotation.y = -(a + Math.PI/2);
+    horsesGrp.add(hg); horses.push(hg);
+  }
+  scene.add(g);
+  structures.carousel = { group: g, horsesGrp: horsesGrp, horses: horses, apex: apex, bulbMats: bulbMats,
+    update(t){
+      horsesGrp.rotation.y = C.angle;
+      for(let i=0;i<horses.length;i++) horses[i].position.y = Math.sin(t*4 + i*1.3) * 0.26;
+      apex.rotation.y = t * 0.8;
+      for(let k=0;k<4;k++) bulbMats[k].emissiveIntensity = 1.7 + 0.6*Math.sin(t*2.6 + k*1.6 + 1);
+    } };
+}
+
+/* ----- 爆米花摊 ----- */
+function buildPopcorn(){
+  const g = new THREE.Group(); g.position.set(POS.popcorn.x, 0, POS.popcorn.z);
+  const red = stdMat(0xd6455f, { emissive: 0x8a2038, emissiveIntensity: 0.28 });
+  const cream = stdMat(0xffe6c4);
+  g.add(boxMesh(2.3, 1.25, 1.5, red, 0, 1.05, 0));
+  for(let i=0;i<4;i++) g.add(boxMesh(0.16, 1.2, 1.53, cream, -0.82 + i*0.55, 1.06, 0.005));
+  g.add(boxMesh(2.5, 0.16, 1.7, cream, 0, 1.72, 0));
+  for(const sx of [-1, 1]){
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.16, 18), stdMat(0x2a1d40));
+    w.rotation.z = Math.PI/2; w.position.set(sx*1.2, 0.44, 0); g.add(w);
+    const wr = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 8, 24), emiMat(0xffd98a, 1.2));
+    wr.rotation.y = Math.PI/2; wr.position.set(sx*1.29, 0.44, 0); g.add(wr);
+  }
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.05, 1.15), new THREE.MeshStandardMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.15, roughness: 0.1, metalness: 0.1 }));
+  glass.position.y = 2.35; g.add(glass);
+  const frameMat = stdMat(0xffe6c4, { metalness: 0.3, roughness: 0.4 });
+  g.add(beam(-0.95, 1.82, 0.58, -0.95, 2.88, 0.58, 0.035, frameMat));
+  g.add(beam(0.95, 1.82, 0.58, 0.95, 2.88, 0.58, 0.035, frameMat));
+  g.add(beam(-0.95, 2.88, 0.58, 0.95, 2.88, 0.58, 0.035, frameMat));
+  const popMat = stdMat(0xfff0c9, { emissive: 0xffe2a0, emissiveIntensity: 0.32 });
+  const ps = mulberry32(77);
+  for(let i=0;i<14;i++){
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.15 + ps()*0.06, 8, 6), popMat);
+    p.position.set((ps()-0.5)*1.4, 1.99 + ps()*0.28, (ps()-0.5)*0.72); g.add(p);
+  }
+  g.add(boxMesh(2.3, 0.12, 1.5, stdMat(0xff9ab5), 0, 2.98, 0));
+  const sign = makeSign('爆米花', 2.3, 0.62, { bg:'#5a1f38', fg:'#ffe1a3' });
+  sign.position.set(0, 3.5, 0.3); g.add(sign);
+  // 砰先生
+  const bang = new THREE.Group(); bang.position.set(1.85, 0, 0.95); bang.rotation.y = -0.35;
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.3, 1.05, 16), stdMat(0xffe6c4)); cone.position.y = 0.78; bang.add(cone);
+  const stripeMat = stdMat(0xe8506e);
+  for(let i=0;i<4;i++){ const st = boxMesh(0.085, 0.98, 0.02, stripeMat, -0.2 + i*0.135, 0.78, 0.365 + (i%2)*0.015); st.rotation.x = -0.08; bang.add(st); }
+  const puffMat = stdMat(0xfff3d0, { emissive: 0xffe6a0, emissiveIntensity: 0.28 });
+  for(const p of [[-0.2,1.42,0],[0.05,1.56,0.03],[0.24,1.42,0],[0,1.37,0.1]]){
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), puffMat); s.position.set(p[0], p[1], p[2]); bang.add(s);
+  }
+  const dark = stdMat(0x3a2440);
+  for(const sx of [-1, 1]){ const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), dark); e.position.set(sx*0.14, 0.98, 0.37); bang.add(e); }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 6, 12, Math.PI), dark); smile.position.set(0, 0.89, 0.41); smile.rotation.z = Math.PI; bang.add(smile);
+  const bowMat = stdMat(0xffd98a, { emissive: 0xffb84d, emissiveIntensity: 0.4 });
+  for(const sx of [-1, 1]){ const b = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 4), bowMat); b.rotation.z = sx * Math.PI/2; b.position.set(sx*0.13, 0.52, 0.31); bang.add(b); }
+  g.add(bang);
+  scene.add(g);
+  structures.popcorn = { group: g, bang: bang, update(t){ bang.position.y = 0.02 + Math.sin(t*2) * 0.025; } };
+}
+
+/* ----- 鬼屋 + 小灯 ----- */
+function buildGhostHouse(){
+  const g = new THREE.Group(); g.position.set(POS.ghost.x, 0, POS.ghost.z);
+  const wall = stdMat(0x2e235c, { roughness: 0.95 }), roofM = stdMat(0x4a3477, { roughness: 0.9 });
+  g.add(boxMesh(5.2, 4.6, 3.6, wall, 0, 2.3, 0));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.15, 2.35, 4), roofM); roof.rotation.y = Math.PI/4; roof.position.y = 5.75; g.add(roof);
+  g.add(boxMesh(1.7, 6.2, 1.7, stdMat(0x392b6c), -1.55, 3.1, 0.85));
+  const troof = new THREE.Mesh(new THREE.ConeGeometry(1.42, 1.7, 4), roofM); troof.rotation.y = Math.PI/4; troof.position.set(-1.55, 7.05, 0.85); g.add(troof);
+  const gw = emiMat(0xb6ffb0, 1.8), aw = emiMat(0xffbe78, 1.45), frameM = stdMat(0x150e33);
+  const mkWin = function(w, h, m, x, y, z){ g.add(boxMesh(w+0.18, h+0.18, 0.06, frameM, x, y, z-0.02)); g.add(boxMesh(w, h, 0.06, m, x, y, z+0.02)); };
+  mkWin(0.9, 1.15, gw, 1.35, 3.55, 1.8);
+  mkWin(0.75, 0.95, aw, -0.7, 3.6, 1.8);
+  mkWin(0.5, 0.66, gw, -1.55, 5.3, 1.72);
+  // 门
+  g.add(boxMesh(1.2, 2.15, 0.14, stdMat(0x0b0a1e), 0.6, 1.08, 1.8));
+  const doorGlow = makeGlowSprite(0xb8ffd0, 1.6, 0.55); doorGlow.position.set(0.15, 1.3, 1.95); g.add(doorGlow);
+  const sign = makeSign('鬼 屋', 1.9, 0.62, { bg:'#2a1c3d', fg:'#d8c8ff' });
+  sign.position.set(-0.15, 4.7, 1.86); g.add(sign);
+  scene.add(g);
+
+  // 小灯（独立在场景里移动）
+  const gg = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd6ffe8, emissive: 0x8fffc4, emissiveIntensity: 0.58, transparent: true, opacity: 0.93, roughness: 0.5 });
+  const gbody = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 16), bodyMat); gbody.scale.set(1, 1.1, 0.85); gg.add(gbody);
+  const tails = [];
+  for(const t of [[-0.2,0.05,0.8],[0.05,-0.03,1.0],[0.24,0.06,0.7]]){
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.22*t[2], 10, 8), bodyMat); s.position.set(t[0], -0.42, t[1]); gg.add(s); tails.push(s);
+  }
+  const darkB = new THREE.MeshBasicMaterial({ color: 0x1c2440 });
+  for(const sx of [-1, 1]){ const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), darkB); e.position.set(sx*0.17, 0.07, 0.41); gg.add(e); }
+  for(const sx of [-1, 1]){ const ch = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff96aa, transparent: true, opacity: 0.5 })); ch.position.set(sx*0.3, -0.02, 0.33); gg.add(ch); }
+  const lant = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), emiMat(0xffd98a, 2.4)); lant.position.set(0.64, 0.1, 0.2); gg.add(lant);
+  gg.add(beam(0.45, -0.05, 0.12, 0.64, 0.06, 0.2, 0.025, bodyMat));
+  gg.add(makeGlowSprite(0xb8ffd0, 3.0, 0.45));
+  const lantGlow = makeGlowSprite(0xffd98a, 1.25, 0.8); lantGlow.position.copy(lant.position); gg.add(lantGlow);
+  gg.position.set(ghostBase.x, ghostBase.y, ghostBase.z);
+  scene.add(gg);
+  ghostStruct = { group: gg, bodyMat: bodyMat, update(t){ for(let i=0;i<tails.length;i++) tails[i].position.y = -0.42 + Math.sin(t*3 + i*1.4)*0.06; lantGlow.material.opacity = 0.6 + 0.3*Math.sin(t*3.2); } };
+}
+
+/* ----- 许愿池 ----- */
+function buildPool(){
+  const g = new THREE.Group(); g.position.set(POS.pool.x, 0, POS.pool.z);
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.38, 0.62, 40), stdMat(0x4b4a86, { roughness: 0.8 })); basin.position.y = 0.31; g.add(basin);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(3.18, 0.17, 10, 64), stdMat(0xffd98a, { emissive: 0xffd98a, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.4 }));
+  rim.rotation.x = Math.PI/2; rim.position.y = 0.62; g.add(rim);
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x1d456f, emissive: 0x1c86c0, emissiveIntensity: 0.5, roughness: 0.15, metalness: 0.4 });
+  const water = new THREE.Mesh(new THREE.CircleGeometry(2.9, 48), waterMat); water.rotation.x = -Math.PI/2; water.position.y = 0.635; g.add(water);
+  const drops = []; const dropMat = emiMat(0xbfeaff, 1.9);
+  for(let i=0;i<8;i++){ const d = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), dropMat); g.add(d); drops.push(d); }
+  const lights = [];
+  for(let i=0;i<10;i++){
+    const s = makeGlowSprite(BULB_COLORS[i%4], 0.95, 0.62);
+    const a = i * Math.PI * 2 / 10; s.position.set(Math.cos(a)*2.2, 0.86, Math.sin(a)*2.2); g.add(s); lights.push(s);
+  }
+  const ripples = [];
+  for(let i=0;i<6;i++){
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 40), new THREE.MeshBasicMaterial({ color: 0xc8f0ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+    m.rotation.x = -Math.PI/2; m.position.y = 0.665; m.visible = false; g.add(m);
+    ripples.push({ mesh: m, active: false, life: 0, r: 0 });
+  }
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.045, 16), emiMat(0xffd98a, 2.2));
+  coin.rotation.x = Math.PI/2; coin.visible = false; g.add(coin);
+  scene.add(g);
+  structures.pool = { group: g, water: water, waterMat: waterMat, drops: drops, lights: lights, ripples: ripples, coin: coin, coinState: { active: false, t: 0 },
+    addRipple(wx, wz){
+      let dx = clamp(wx - POS.pool.x, -2.4, 2.4), dz = clamp(wz - POS.pool.z, -2.4, 2.4);
+      const r = ripples.find(x => !x.active); if(!r) return;
+      r.active = true; r.life = 1; r.r = 0.35; r.mesh.position.x = dx; r.mesh.position.z = dz; r.mesh.visible = true;
+    },
+    tossCoin(wx, wz){
+      let dx = clamp(wx - POS.pool.x, -1.6, 1.6), dz = clamp(wz - POS.pool.z, -1.2, 1.2);
+      this.coinState.active = true; this.coinState.t = 0;
+      coin.position.set(dx, 4.6, dz); coin.visible = true;
+    },
+    update(t, dt){
+      for(let i=0;i<drops.length;i++){
+        const ph = (t*0.85 + i/drops.length) % 1;
+        const a = i * Math.PI / 4 + 0.4, rad = 0.2 + ph * 1.25;
+        drops[i].position.set(Math.cos(a)*rad, 0.75 + Math.sin(ph*Math.PI)*1.35, Math.sin(a)*rad);
+        drops[i].material.emissiveIntensity = 1.6;
+      }
+      for(let i=0;i<lights.length;i++) lights[i].material.opacity = 0.45 + 0.28*Math.sin(t*2 + i*1.3);
+      for(const r of ripples){
+        if(!r.active) continue;
+        r.r += dt * 2.6; r.life -= dt * 0.85;
+        r.mesh.scale.set(r.r, r.r, 1);
+        r.mesh.material.opacity = Math.max(0, r.life);
+        if(r.life <= 0){ r.active = false; r.mesh.visible = false; }
+      }
+      if(this.coinState.active){
+        this.coinState.t += dt;
+        coin.position.y = 4.6 - 3.9 * Math.min(1, this.coinState.t / 0.55) * Math.min(1, this.coinState.t / 0.55);
+        coin.rotation.z = t * 9;
+        if(this.coinState.t > 0.62 && coin.visible){
+          coin.visible = false; this.coinState.active = false;
+          this.addRipple(POS.pool.x + coin.position.x, POS.pool.z + coin.position.z);
+        }
+      }
+      waterMat.emissiveIntensity = 0.47 + 0.09*Math.sin(t*1.6);
+    }
+  };
+}
+
+/* ----- 入口拱门 + 灯柱 + 花串灯 ----- */
+function buildArchAndLamps(){
+  // 拱门（放在左前方不挡中央视野）
+  const g = new THREE.Group(); g.position.set(POS.arch.x, 0, POS.arch.z); g.rotation.y = -0.32; g.scale.setScalar(0.86);
+  const pillarM = stdMat(0x3b2a5c, { emissive: 0x2a1e4a, emissiveIntensity: 0.45 });
+  const bulbSet = BULB_COLORS.map(c => emiMat(c, 2.0));
+  for(const sx of [-3.3, 3.3]){
+    g.add(boxMesh(0.52, 6.2, 0.52, pillarM, sx, 3.1, 0));
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), emiMat(0xffd98a, 1.8)); cap.position.set(sx, 6.45, 0); g.add(cap);
+  }
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(3.3, 0.16, 8, 48, Math.PI), emiMat(0xffcf85, 0.95));
+  arch.position.y = 6.2; g.add(arch);
+  const sign = makeSign('✦ 星屑游乐园 ✦', 6.3, 1.45, { bg:'#1a1238', fg:'#ffe1a3', border:'#ffd98a' });
+  sign.position.set(0, 5.25, 0.3); g.add(sign);
+  for(let i=1;i<12;i++){
+    const a = (i/12) * Math.PI;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), bulbSet[i%4]);
+    b.position.set(Math.cos(a)*3.3, 6.2 + Math.sin(a)*3.3, 0.14); g.add(b);
+  }
+  scene.add(g);
+  structures.arch = { group: g, bulbSet: bulbSet };
+
+  // 灯柱
+  const poleMat = stdMat(0x2c2a5c, { metalness: 0.3, roughness: 0.5 });
+  const poles = [[-14.2, 11.6], [-5.6, 12.7], [3.6, 12.8], [13.4, 12.0], [-2.0, 7.2], [6.8, 8.2]];
+  const poleGlows = [];
+  for(const p of poles){
+    const grp = new THREE.Group(); grp.position.set(p[0], 0, p[1]);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 8), poleMat); pole.position.y = 2.3; grp.add(pole);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), emiMat(0xffd98a, 2.0)); lamp.position.y = 4.72; grp.add(lamp);
+    const glow = makeGlowSprite(0xffd98a, 2.4, 0.65); glow.position.y = 4.72; grp.add(glow);
+    scene.add(grp); poleGlows.push(glow);
+  }
+  structures.poleGlows = poleGlows;
+
+  // 花串灯
+  const strings = [
+    [[-14.2, 4.5, 11.6], [-5.6, 4.5, 12.7], 0.55, 9, 0],
+    [[-5.6, 4.5, 12.7], [3.6, 4.5, 12.8], 0.55, 10, 1],
+    [[3.6, 4.5, 12.8], [13.4, 4.5, 12.0], 0.6, 11, 2],
+    [[13.4, 4.5, 12.0], [14.0, 4.3, 0.7], 1.3, 14, 3],
+    [[-14.2, 4.5, 11.6], [-15.0, 3.6, 7.6], 0.5, 6, 4],
+    [[3.6, 4.5, 12.8], [8.5, 1.0, 12.9], 0.5, 6, 5]
+  ];
+  for(const s of strings){
+    const a = new THREE.Vector3(s[0][0], s[0][1], s[0][2]), b = new THREE.Vector3(s[1][0], s[1][1], s[1][2]);
+    const ctrl = new THREE.Vector3((a.x+b.x)/2, (a.y+b.y)/2 + s[2]*2, (a.z+b.z)/2);
+    const pts = [];
+    for(let i=0;i<=18;i++){
+      const u = i/18, m = 1-u;
+      pts.push(new THREE.Vector3(m*m*a.x + 2*m*u*ctrl.x + u*u*b.x, m*m*a.y + 2*m*u*ctrl.y + u*u*b.y, m*m*a.z + 2*m*u*ctrl.z + u*u*b.z));
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x120f2e, transparent: true, opacity: 0.9 }));
+    scene.add(line);
+    for(let i=1;i<=s[3];i++){
+      const p = pts[Math.round(i / (s[3]+1) * 18)];
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), bulbSet[(i + s[4]) % 4]);
+      bulb.position.copy(p); scene.add(bulb);
+    }
+  }
+  structures.bulbSet = bulbSet;
+}
+
+/* ----- 花车巡游 ----- */
+function buildParade(){
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-10.5, 0.9, 11.8), new THREE.Vector3(-4.5, 0.9, 12.5), new THREE.Vector3(2.0, 0.9, 12.7),
+    new THREE.Vector3(8.5, 0.9, 12.3), new THREE.Vector3(14.8, 0.9, 9.4)
+  ]);
+  const g = new THREE.Group();
+  const gold = stdMat(0xffcf85, { emissive: 0xffb84d, emissiveIntensity: 0.45, roughness: 0.5 });
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 14), gold); hull.scale.set(1.9, 0.72, 0.85); hull.position.y = 0.25; g.add(hull);
+  for(let i=0;i<3;i++){
+    const win = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), emiMat(0xfff3cf, 1.7));
+    win.scale.set(1, 1.15, 0.55); win.position.set(-0.72 + i*0.62, 0.62, 0.52); g.add(win);
+  }
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.85, 8), stdMat(0xff9ab5, { emissive: 0xd0507a, emissiveIntensity: 0.4 }));
+  canopy.position.y = 1.2; g.add(canopy);
+  const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.55, 8), stdMat(0x7a5ca8)); chim.position.set(-0.78, 0.95, 0); g.add(chim);
+  for(const wx of [-0.85, 0.75]){
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.14, 16), stdMat(0x2a1d40)); wh.rotation.x = Math.PI/2; wh.position.set(wx, -0.28, 0.56); g.add(wh);
+    const wh2 = wh.clone(); wh2.position.z = -0.56; g.add(wh2);
+  }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.2), emiMat(0xfff3cf, 1.8)); star.position.set(1.72, 0.45, 0); g.add(star);
+  const glow = makeGlowSprite(0xffd98a, 4.2, 0.4); glow.position.y = 0.5; g.add(glow);
+  g.visible = false; scene.add(g);
+  const pick = new THREE.Mesh(new THREE.SphereGeometry(2.0, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.userData.sid = 'parade'; g.add(pick);
+  paradeStruct = { curve: curve, group: g, pick: pick, t: 0, active: false, noteAcc: 0 };
+}
+
+/* ----- 通用粒子场（Points，用于尾迹 / 烟花 / 爆米花） ----- */
+function makeParticles(max, size, gravityDefault){
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(max*3), col = new Float32Array(max*3);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  const mat = new THREE.PointsMaterial({ size: size, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
+  const data = [];
+  for(let i=0;i<max;i++) data.push({ life:0, max:1, vx:0, vy:0, vz:0, r:0, g:0, b:0, grav: gravityDefault || 0 });
+  let cursor = 0;
+  const tmpC = new THREE.Color();
+  return {
+    points: pts,
+    spawn: function(px, py, pz, vx, vy, vz, colorHex, life, grav){
+      const i = cursor; cursor = (cursor + 1) % max;
+      const d = data[i];
+      d.life = d.max = life || 1; d.vx = vx; d.vy = vy; d.vz = vz; d.grav = grav === undefined ? (gravityDefault || 0) : grav;
+      tmpC.set(colorHex); d.r = tmpC.r; d.g = tmpC.g; d.b = tmpC.b;
+      pos[i*3] = px; pos[i*3+1] = py; pos[i*3+2] = pz;
+    },
+    update: function(dt){
+      for(let i=0;i<max;i++){
+        const d = data[i];
+        if(d.life <= 0){ col[i*3] = col[i*3+1] = col[i*3+2] = 0; continue; }
+        d.life -= dt;
+        const k = Math.max(0, d.life / d.max);
+        d.vy -= d.grav * dt;
+        pos[i*3] += d.vx * dt; pos[i*3+1] += d.vy * dt; pos[i*3+2] += d.vz * dt;
+        col[i*3] = d.r*k; col[i*3+1] = d.g*k; col[i*3+2] = d.b*k;
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.color.needsUpdate = true;
+    }
+  };
+}
+let trailFx = null, sparkFx = null;
+
+/* ----- 雨（3D 粒子） ----- */
+let rainPts = null;
+function buildRain(){
+  const N = 500, p = new Float32Array(N*3);
+  const r = mulberry32(31);
+  for(let i=0;i<N;i++){ p[i*3] = -34 + r()*68; p[i*3+1] = r()*26; p[i*3+2] = -22 + r()*62; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3).setUsage(THREE.DynamicDrawUsage));
+  rainPts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfeaff, size: 0.24, transparent: true, opacity: 0.6, depthWrite: false }));
+  rainPts.visible = false; rainPts.frustumCulled = false; scene.add(rainPts);
+}
+
+/* ============================================================
+   8. 气泡（DOM 投影）
+============================================================ */
+const bubbleBox = $('#bubbleBox');
+let bubble = null, bubbleSeq = 0;
+const ANCH = {
+  ticket:   new THREE.Vector3(-15.0, 4.85, 7.7),
+  ferris:   new THREE.Vector3(-8.5, 16.6, -6.0),
+  carousel: new THREE.Vector3(0.5, 8.5, 0.5),
+  popcorn:  new THREE.Vector3(9.0, 4.4, 3.9),
+  ghost:    new THREE.Vector3(14.0, 8.3, -1.8),
+  wish:     new THREE.Vector3(8.5, 2.9, 10.5),
+  park:     new THREE.Vector3(0, 8.4, 10.6)
+};
+function fixName(s){
+  const n = currentAvatarName();
+  return String(s).replace(/纸鸟/g, n);
+}
+function showBubble(anchorVec, speaker, text, dur, delay){
+  const t = fixName(text);
+  const d = dur || clamp(3200 + t.length*55, 3600, 7600);
+  bubble = { anchor: anchorVec.clone(), speaker: speaker, text: t, born: performance.now() + (delay || 0), dur: d, key: ++bubbleSeq };
+}
+function updateBubbleDOM(){
+  if(!bubble){ bubbleBox.style.display = 'none'; return; }
+  const now = performance.now();
+  const age = (now - bubble.born) / 1000, dur = bubble.dur / 1000;
+  if(age < 0){ bubbleBox.style.display = 'none'; return; }
+  if(age > dur){ bubble = null; bubbleBox.style.display = 'none'; return; }
+  const v = bubble.anchor.clone().project(camera);
+  const ax = (v.x * 0.5 + 0.5) * CW, ay = (-v.y * 0.5 + 0.5) * CH;
+  if(v.z > 1 || ax < -120 || ax > CW + 120 || ay < -80 || ay > CH + 100){ bubbleBox.style.display = 'none'; return; }
+  if(bubbleBox.dataset.key !== String(bubble.key)){
+    bubbleBox.querySelector('.bb-name').textContent = bubble.speaker;
+    bubbleBox.querySelector('.bb-text').textContent = bubble.text;
+    bubbleBox.dataset.key = String(bubble.key);
+  }
+  bubbleBox.style.display = 'block';
+  const bw = bubbleBox.offsetWidth, bh = bubbleBox.offsetHeight;
+  const left = clamp(ax - bw/2, 10, Math.max(10, CW - bw - 10));
+  let top = ay - bh - 24, below = false;
+  if(top < 10){ top = ay + 28; below = true; }
+  bubbleBox.classList.toggle('below', below);
+  bubbleBox.style.left = left + 'px';
+  bubbleBox.style.top = top + 'px';
+  bubbleBox.style.opacity = clamp(Math.min(1, age/0.25) * Math.min(1, (dur - age)/0.45), 0, 1);
+}
+
+/* ============================================================
+   9. 站点定义（3D 锚点、拾取体、到达点）
+============================================================ */
+function makePickMesh(geoParams, pos, sid){
+  const g = geoParams.cyl ? new THREE.CylinderGeometry(geoParams.cyl[0], geoParams.cyl[0], geoParams.cyl[1], 20) : new THREE.BoxGeometry(geoParams.box[0], geoParams.box[1], geoParams.box[2]);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ visible: false }));
+  m.position.set(pos[0], pos[1], pos[2]);
+  m.userData.sid = sid; scene.add(m);
+  return m;
+}
+const STATIONS = {
+  ticket: { id:'ticket', name:'售票亭', npc:'票根先生',
+    arrive: new THREE.Vector3(-13.6, 2.5, 9.2), anchor: ANCH.ticket,
+    pick: makePickMesh({ box:[4.8, 4.8, 4.0] }, [-15, 2.4, 7.0], 'ticket'),
+    ring: [-14.8, 0.05, 9.4] },
+  ferris: { id:'ferris', name:'摩天轮', npc:'阿轮',
+    arrive: new THREE.Vector3(-2.6, 8.6, -2.4), anchor: ANCH.ferris,
+    pick: makePickMesh({ box:[14.6, 15.4, 3.2] }, [-8.5, 8.2, -6.6], 'ferris'),
+    ring: [-8.5, 0.05, -2.6] },
+  carousel: { id:'carousel', name:'旋转木马', npc:'踏雪',
+    arrive: new THREE.Vector3(0.5, 4.4, 4.6), anchor: ANCH.carousel,
+    pick: makePickMesh({ cyl:[5.1, 6.2] }, [0.5, 3.4, 0.5], 'carousel'),
+    ring: [0.5, 0.05, 5.6] },
+  popcorn: { id:'popcorn', name:'爆米花摊', npc:'砰先生',
+    arrive: new THREE.Vector3(9.0, 2.4, 5.4), anchor: ANCH.popcorn,
+    pick: makePickMesh({ box:[4.4, 3.6, 3.4] }, [9.6, 1.9, 3.9], 'popcorn'),
+    ring: [9.0, 0.05, 5.8] },
+  ghost: { id:'ghost', name:'鬼屋', npc:'小灯',
+    arrive: new THREE.Vector3(14.4, 2.0, 1.2), anchor: ANCH.ghost,
+    pick: makePickMesh({ box:[6.6, 7.6, 5.0] }, [14, 3.4, -3.0], 'ghost'),
+    ring: [14.4, 0.05, 1.3] },
+  wish: { id:'wish', name:'许愿池', npc:'许愿池',
+    arrive: new THREE.Vector3(8.5, 2.5, 10.5), anchor: ANCH.wish,
+    pick: makePickMesh({ cyl:[3.5, 2.4] }, [8.5, 1.0, 10.5], 'wish'),
+    ring: [8.5, 0.05, 13.8] }
+};
+STATIONS.ticket.mystery = '售票亭后面那扇门今天虚掩着';
+STATIONS.ferris.mystery = '摩天轮最高点，能看见园外有一盏不属于这里的灯';
+STATIONS.carousel.mystery = '踏雪说，等它变成真马，第一件事是去看海';
+STATIONS.ghost.mystery = '小灯说它其实不怕黑，只是怕一个人';
+STATIONS.popcorn.mystery = '砰先生说，每天闭园后会有一个他叫不出名字的客人来买一包爆米花';
+STATIONS.wish.mystery = '许愿池底有一枚刻着明天的硬币，正发着光';
+
+// 悬停光环
+Object.keys(STATIONS).forEach(function(id){
+  const st = STATIONS[id];
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.28, 40), new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI/2; ring.position.set(st.ring[0], st.ring[1], st.ring[2]); ring.visible = false;
+  scene.add(ring); st.ringMesh = ring;
+});
+
+/* ============================================================
+   10. 装配场景
+============================================================ */
+buildSky();
+buildSkyline();
+buildGround();
+buildTicket();
+buildFerris();
+buildCarousel();
+buildPopcorn();
+buildGhostHouse();
+buildPool();
+buildArchAndLamps();
+buildParade();
+buildRain();
+trailFx = makeParticles(150, 0.30, 0.8);
+sparkFx = makeParticles(320, 0.38, 3.2);
+
+/* ============================================================
+   11. 音效
+============================================================ */
+let actx = null;
+function beep(freq, dur, type, gain){
+  if(!state.soundOn) return;
+  try{
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if(actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain || 0.04, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + (dur || 0.15));
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + (dur || 0.15) + 0.02);
+  }catch(e){}
+}
+function chime(){
+  const notes = [523.25, 587.33, 659.25, 783.99, 880];
+  const f = pick(notes);
+  beep(f, 0.18, 'sine', 0.035);
+  setTimeout(function(){ beep(f*1.5, 0.22, 'sine', 0.022); }, 90);
+}
+
+/* ============================================================
+   12. 手账记录与侧栏渲染
+============================================================ */
+function toast(msg, ms){
+  const el = $('#toast');
+  el.textContent = fixName(msg); el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function(){ el.classList.remove('show'); }, ms || 2200);
+}
+function addSouvenir(name){ if(!state.day.souvenirs.includes(name)) state.day.souvenirs.push(name); }
+function addMystery(text){ if(!state.day.mysteries.includes(text) && state.day.mysteries.length < 4) state.day.mysteries.push(text); }
+function remember(key, obj){
+  if(!state.memories[key]) state.memories[key] = [];
+  state.memories[key].unshift(obj);
+  if(state.memories[key].length > 4) state.memories[key].length = 4;
+}
+function log(place, npc, text, opts){
+  opts = opts || {};
+  const d = state.day;
+  const delta = opts.mood || 0;
+  d.mood = clamp(d.mood + delta, 0, 100);
+  if(opts.item) addSouvenir(opts.item);
+  d.log.push({ time: fmtTime(state.clock), place: place, npc: npc, text: fixName(text), mood: delta, item: opts.item || null });
+  save(); renderAside(); chime();
+  if(avatarState.plugin && avatarState.plugin.setMood) avatarState.plugin.setMood(moodColor());
+}
+function getDiary(){
+  const d = state.day;
+  return {
+    park: '星屑游乐园', date: state.date, weather: weather.name, visitor: currentAvatarName(),
+    enteredAt: d.enteredAt, exitedAt: d.exitedAt,
+    ticketNo: d.ticketNo ? String(d.ticketNo).padStart(3, '0') : null,
+    mood: { start: d.moodStart, end: d.mood, label: moodLabel(d.mood) },
+    entries: d.log.map(function(e){ return Object.assign({}, e); }),
+    souvenirs: d.souvenirs.slice(), mysteries: d.mysteries.slice(), wishes: d.wishes.slice()
+  };
+}
+function getMarkdown(){
+  const d = state.day;
+  const lines = [];
+  lines.push('# 星屑游乐园 · 今日游园手账');
+  lines.push('日期：' + state.date + ' ｜ 天气：' + weather.name + ' ｜ 入园：' + (d.enteredAt || '—') + ' ｜ 离园：' + (d.exitedAt || '—'));
+  lines.push(currentAvatarName() + ' 的心情：' + d.moodStart + ' → ' + d.mood + '（' + moodLabel(d.mood) + '）' + (d.ticketNo ? ' ｜ 票根：第 ' + String(d.ticketNo).padStart(3,'0') + ' 号' : ''));
+  lines.push('');
+  lines.push('## 游园纪事');
+  if(!d.log.length) lines.push('- （今天还没有故事）');
+  for(const e of d.log){
+    const npc = (e.npc && e.npc !== e.place) ? ' · ' + e.npc : '';
+    const md = e.mood ? '（心情 ' + (e.mood > 0 ? '+' : '') + e.mood + '）' : '';
+    lines.push('- ' + e.time + ' ［' + e.place + npc + '］' + e.text + md);
+  }
+  lines.push('');
+  lines.push('## 今日纪念品');
+  if(!d.souvenirs.length) lines.push('- 无');
+  const cnt = {};
+  d.souvenirs.forEach(function(s){ cnt[s] = (cnt[s] || 0) + 1; });
+  for(const k in cnt) lines.push('- ' + k + (cnt[k] > 1 ? ' ×' + cnt[k] : ''));
+  lines.push('');
+  lines.push('## 未解之谜');
+  if(!d.mysteries.length) lines.push('- （今天没有留下谜题）');
+  d.mysteries.forEach(function(m){ lines.push('- ' + m); });
+  return lines.join('\n');
+}
+function renderAside(){
+  const d = state.day;
+  const n = currentAvatarName();
+  $('#asDate').textContent = state.date + ' · ' + weather.name + (d.enteredAt ? ' · 入园 ' + d.enteredAt : ' · 尚未入园');
+  $('#moodTitle').textContent = n + '心情';
+  $('#moodLabel').textContent = moodLabel(d.mood) + ' · ' + Math.round(d.mood);
+  $('#moodFill').style.width = clamp(d.mood, 0, 100) + '%';
+  const list = $('#logList');
+  list.innerHTML = d.log.map(function(e){
+    const npc = (e.npc && e.npc !== e.place) ? ' · ' + escapeHtml(e.npc) : '';
+    return '<li class="log-item"><div class="log-meta"><span class="log-time">' + escapeHtml(e.time) + '</span><span class="log-place">' + escapeHtml(e.place) + npc + '</span></div><div>' + escapeHtml(e.text) + '</div></li>';
+  }).join('');
+  $('#logCount').textContent = d.log.length ? '· ' + d.log.length + ' 条' : '';
+  $('#logEmpty').style.display = d.log.length ? 'none' : 'block';
+  const sou = $('#souvenirs');
+  if(!d.souvenirs.length){ sou.innerHTML = '<span class="foot-note">口袋空空</span>'; }
+  else {
+    const cnt = {}; d.souvenirs.forEach(function(s){ cnt[s] = (cnt[s] || 0) + 1; });
+    sou.innerHTML = Object.keys(cnt).map(function(k){ return '<span class="tag">' + escapeHtml(k) + (cnt[k] > 1 ? ' ×' + cnt[k] : '') + '</span>'; }).join('');
+  }
+  const mys = $('#mysteries');
+  mys.innerHTML = d.mysteries.map(function(m){ return '<li>' + escapeHtml(m) + '</li>'; }).join('');
+  $('#mysteryEmpty').style.display = d.mysteries.length ? 'none' : 'block';
+}
+
+/* ============================================================
+   13. 顶栏、按钮、交互条
+============================================================ */
+function updateChips(){
+  $('#chipDate').textContent = state.date;
+  $('#chipClock').textContent = fmtTime(state.clock);
+  $('#chipWeather').textContent = '天气 · ' + weather.name;
+  const open = isOpen();
+  $('#chipStatus').innerHTML = '<i class="dot ' + (open ? 'on' : '') + '"></i>' + (open ? '开园中' : '已闭园');
+  $('#btnSound').style.opacity = state.soundOn ? '1' : '.45';
+}
+function updateDock(){
+  const b = $('#btnAuto');
+  if(!b) return;
+  b.disabled = autoRunning || busy || state.day.closed;
+  b.textContent = autoRunning ? '✦ ' + currentAvatarName() + '正在游园…' : '✦ 让它自己逛';
+}
+const interactBar = $('#interactBar');
+function showBar(){ interactBar.style.display = 'flex'; }
+function hideBar(){ interactBar.style.display = 'none'; interactBar.innerHTML = ''; }
+
+async function copyText(txt){
+  try{
+    await navigator.clipboard.writeText(txt);
+    toast('已复制到手账剪贴板');
+  }catch(e){
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      toast('已复制');
+    }catch(err){ toast('复制失败，请手动选择文本'); }
+  }
+}
+function closePark(){
+  if(state.day.closed) return;
+  state.day.closed = true; state.clock = 23*60;
+  if(!state.day.exitedAt) state.day.exitedAt = fmtTime(state.clock);
+  if(state.day.log.length) log('钟楼', '园长留的灯', '闭园钟响了，园里的灯一盏盏暗下去。园长留的那盏还亮着。');
+  showBubble(ANCH.park, '园长留的灯', '“闭园钟响了。手账已经写好了，晚安。”', 6200);
+  toast('今日闭园 · 晚安');
+  save(); renderAside(); updateChips(); updateDock();
+}
+function setClock(min){
+  if(autoRunning || busy){ toast('等它玩完这一项'); return; }
+  state.clock = min;
+  if(min < 23*60 && state.day.closed) state.day.closed = false;
+  if(min >= 23*60) closePark();
+  save(); updateChips(); updateDock(); renderAside();
+}
+function syncWeatherScene(){
+  const dens = weather.id === 'mist' ? 0.02 : 0.0078;
+  scene.fog.density = dens;
+  scene.fog.color.set(weather.id === 'mist' ? 0x171a3c : 0x0a0c26);
+  if(rainPts) rainPts.visible = weather.id === 'rain';
+}
+function cycleWeather(){
+  const i = WEATHERS.findIndex(function(w){ return w.id === weather.id; });
+  weather = WEATHERS[(i+1) % WEATHERS.length];
+  state.weatherId = weather.id;
+  syncWeatherScene();
+  save(); updateChips(); renderAside();
+  toast('天气换成了：' + weather.name);
+}
+function newDay(){
+  if(autoRunning || busy){ toast('先等它玩完这一项'); return; }
+  state.date = todayStr(); state.clock = 18*60+30; state.weatherId = null;
+  weather = resolveWeather(); syncWeatherScene();
+  state.day = newDayObj();
+  bubble = null; hideBar();
+  ghostMode = false; autoGhostOn = false;
+  ghostPos.x = ghostBase.x; ghostPos.y = ghostBase.y; ghostPos.z = ghostBase.z;
+  ghostGame.progress = 0; ghostGame.target.x = ghostBase.x - 5; ghostGame.target.z = ghostBase.z + 5;
+  F.angle = 0.35; F.vel = F.base; C.angle = 0; C.vel = C.base;
+  if(paradeStruct){ paradeStruct.t = 0; paradeStruct.active = false; paradeStruct.group.visible = false; }
+  bird.pos.copy(bird.home); bird.fly = false; bird.to.copy(bird.home); bird.yaw = 0;
+  if(avatarState.plugin){ avatarState.plugin.group.position.copy(bird.pos); }
+  save(); renderAside(); updateChips(); updateDock();
+  toast('新的一天，开园了');
+  showBubble(ANCH.ticket, '票根先生', '“' + currentAvatarName() + '，晚上好。点一点园子里的设施带我去玩，或者让我自己逛一圈。”', 6200, 500);
+  setTimeout(function(){ if(avatarState.plugin && avatarState.plugin.setMood) avatarState.plugin.setMood(moodColor()); }, 10);
+}
+
+/* ============================================================
+   14. 各设施的互动
+============================================================ */
+function decideMystery(stationId){
+  if(state.day.done[stationId]) return;
+  if(state.day.mysteries.length >= 4) return;
+  if(Math.random() < 0.68 || state.day.mysteries.length === 0) addMystery(STATIONS[stationId].mystery);
+}
+
+async function actTicket(){
+  const already = state.day.done.ticket;
+  if(already){
+    const no = String(state.day.ticketNo || state.ticketNo).padStart(3, '0');
+    showBubble(ANCH.ticket, '票根先生', '票根先生朝你晃了晃票夹：“第 ' + no + ' 号，玩得开心。”', 4200);
+    await sleep(600);
+    return;
+  }
+  state.ticketNo = (typeof state.ticketNo === 'number' ? state.ticketNo : 40) + 1;
+  state.day.ticketNo = state.ticketNo;
+  const no = String(state.ticketNo).padStart(3, '0');
+  const firstEver = state.visits === 0 && !state.memories.ticket.length;
+  const prev = state.memories.ticket[0];
+  const who = currentAvatarName();
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '“你又来啦。”票根先生扶了扶眼镜，“上次是 ' + prev.date.slice(5) + '，第 ' + prev.no + ' 号票根我还压在玻璃板下面。今天是第 ' + no + ' 号，' + weather.name + '。”';
+    logText = '凭第 ' + no + ' 号票根入园。票根先生认得' + who + '：“上次第 ' + prev.no + ' 号票根我还留着呢。”';
+  } else if(firstEver){
+    line = '“新面孔的客人？”老猫推了推眼镜，“第 ' + no + ' 号票根，拿好。今晚' + weather.name + '，' + weather.line + '”';
+    logText = '在售票亭领了第 ' + no + ' 号票根，第一次进星屑游乐园。票根先生说：' + weather.line;
+  } else {
+    line = '“晚上好。”票根先生撕下第 ' + no + ' 号票根，“今晚' + weather.name + '，' + weather.line + '”';
+    logText = '凭第 ' + no + ' 号票根入园。票根先生说：' + weather.line;
+  }
+  state.day.entered = true;
+  state.day.enteredAt = fmtTime(state.clock);
+  showBubble(ANCH.ticket, '票根先生', line, 6000);
+  log('售票亭', '票根先生', logText, { mood: 6, item: '票根 #' + no });
+  if(state.day.mysteries.length === 0) addMystery(STATIONS.ticket.mystery);
+  remember('ticket', { date: state.date, no: no, line: line.slice(0, 22) });
+  state.day.done.ticket = true;
+  save();
+  await sleep(1400);
+}
+
+async function actFerris(){
+  const first = !state.day.done.ferris;
+  F.vel = 1.25;
+  await sleep(900);
+  const gossip = pick(GOSSIP);
+  const prev = state.memories.alun[0];
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '“你上回说‘' + prev.note + '’来着……”阿轮慢吞吞地转着轮子，“今天我从最高点看见：' + gossip + '。”';
+    logText = '坐上摩天轮转到最高点。阿轮还记得上次的见闻，今天他说：“' + gossip + '。”';
+  } else if(state.visits === 0 && !prev){
+    line = '“坐稳咯——”阿轮慢慢把轮子转起来，“最高点的风是甜的。今天我从上面看见：' + gossip + '。”';
+    logText = '第一次坐摩天轮。阿轮在最高点指着远处说：“' + gossip + '。”';
+  } else {
+    line = '“又上来啦。”阿轮稳稳地转着轮子，“今天从最高点看见：' + gossip + '。”';
+    logText = '坐上摩天轮转到最高点。阿轮说：“' + gossip + '。”';
+  }
+  showBubble(ANCH.ferris, '阿轮', line, 6200);
+  log('摩天轮', '阿轮', logText, { mood: 7, item: first ? '一片最高点的风' : null });
+  if(first) addMystery(STATIONS.ferris.mystery);
+  if(first) remember('alun', { date: state.date, note: gossip.slice(0, 14) });
+  state.day.done.ferris = true;
+  save();
+  await sleep(1300);
+}
+
+function askChoice(r){
+  return new Promise(function(res){
+    interactBar.innerHTML =
+      '<div class="ib-title">踏雪的问题</div>' +
+      '<div class="ib-q">' + escapeHtml(r.q) + '</div>' +
+      '<div class="row">' + r.opts.map(function(o,i){ return '<button class="opt" data-i="' + i + '">' + escapeHtml(o) + '</button>'; }).join('') + '</div>';
+    showBar();
+    $$('.opt').forEach(function(b){
+      if(b.dataset.i !== undefined){
+        b.onclick = function(){ hideBar(); res(Number(b.dataset.i)); };
+      }
+    });
+  });
+}
+async function actCarousel(opts){
+  const first = !state.day.done.carousel;
+  C.vel = 1.35;
+  const r = pick(RIDDLES);
+  let ans = null;
+  if(opts && opts.auto){
+    await sleep(1000);
+    ans = Math.random() < 0.72 ? r.a : pick([0,1,2].filter(function(i){ return i !== r.a; }));
+  } else {
+    ans = await askChoice(r);
+  }
+  if(ans === null) return;
+  const ok = ans === r.a;
+  const prev = state.memories.taxue[0];
+  const remembered = prev && prev.date !== state.date ? '踏雪记得你上次' + (prev.ok ? '答对了' : '没答上来') + '，今天它把问题攥得更紧。' : '';
+  if(ok){
+    showBubble(ANCH.carousel, '踏雪', (remembered ? remembered + ' ' : '') + '踏雪点点头：“' + r.ok + '”', 6000);
+    log('旋转木马', '踏雪', remembered + '踏雪问：“' + r.q + '”纸鸟答：“' + r.opts[r.a] + '”。' + r.ok, { mood: 8, item: '一片星屑味的木屑' });
+    if(first) addMystery(STATIONS.carousel.mystery);
+  } else {
+    showBubble(ANCH.carousel, '踏雪', '踏雪摇了摇头：“' + r.no + '”它说，等你想明白了再来。', 5400);
+    log('旋转木马', '踏雪', remembered + '踏雪问：“' + r.q + '”纸鸟选了“' + r.opts[ans] + '”，踏雪摇摇头：“' + r.no + '”', { mood: 2 });
+  }
+  remember('taxue', { date: state.date, ok: ok });
+  state.day.done.carousel = true;
+  save();
+  await sleep(1300);
+}
+
+function actPopcorn(){
+  const d = state.day;
+  d.popBatches++;
+  const burnt = Math.random() < 0.34;
+  if(burnt) d.popBurnt++;
+  // 3D 爆米花粒子
+  const n = burnt ? 14 : 30;
+  for(let i=0;i<n;i++){
+    sparkFx.spawn(POS.popcorn.x + rnd(-0.7,0.7), 2.6, POS.popcorn.z + rnd(-0.5,0.5), rnd(-1.8,1.8), rnd(2.6,5.2), rnd(-1.6,1.6), '#fff1c9', rnd(0.7,1.2), 8.5);
+  }
+  const prev = state.memories.bang[0];
+  const carry = (prev && prev.date !== state.date) ? '砰先生还记得上次' + (prev.burnt ? '炸糊了' : '爆得很响') + '，' : '';
+  let line, logText;
+  if(burnt){
+    line = '“砰——”第 ' + d.popBatches + ' 锅有点糊。' + pick(POP_LINES_BURNT);
+    logText = carry + '砰先生今天第 ' + d.popBatches + ' 锅炸糊了，还是把一颗没糊的幸运玉米塞给了' + currentAvatarName() + '。';
+  } else {
+    line = '“砰！！”第 ' + d.popBatches + ' 锅' + pick(POP_LINES_OK);
+    logText = carry + '砰先生今天第 ' + d.popBatches + ' 锅爆得又白又响，送了一颗幸运玉米。';
+  }
+  showBubble(ANCH.popcorn, '砰先生', line, 5200);
+  log('爆米花摊', '砰先生', logText, { mood: 5, item: '幸运玉米' });
+  if(!d.done.popcorn) addMystery(STATIONS.popcorn.mystery);
+  remember('bang', { date: state.date, burnt: burnt });
+  d.done.popcorn = true;
+  save();
+}
+
+/* ----- 鬼屋：光束引小灯 ----- */
+let ghostMode = false, autoGhostOn = false, ghostDimmed = false;
+const ghostGame = { target: { x: ghostBase.x - 5, z: ghostBase.z + 5 }, progress: 0, resolve: null, autoResolve: null };
+function startGhostGame(){
+  return new Promise(function(res){
+    ghostGame.progress = 0;
+    ghostGame.target.x = ghostBase.x - 5; ghostGame.target.z = ghostBase.z + 5;
+    ghostGame.resolve = res; ghostMode = true;
+    interactBar.innerHTML =
+      '<div class="ib-title">鬼屋 · 小灯</div>' +
+      '<div class="ib-q">移动鼠标或手指，用光束给小灯引路，陪它走完这一段。</div>' +
+      '<div class="ib-progress"><i id="ghostProg"></i></div>' +
+      '<div class="row"><button class="opt" id="ghostCancel">先不玩了</button></div>';
+    showBar();
+    $('#ghostCancel').onclick = function(){
+      ghostMode = false; hideBar();
+      ghostGame.resolve = null; res(false);
+    };
+  });
+}
+function autoGhost(){
+  return new Promise(function(res){
+    ghostGame.progress = 0;
+    ghostGame.autoResolve = res; ghostMode = true; autoGhostOn = true;
+    interactBar.innerHTML =
+      '<div class="ib-title">鬼屋 · 小灯</div>' +
+      '<div class="ib-q">' + currentAvatarName() + '举着光，领着小灯慢慢走……</div>' +
+      '<div class="ib-progress"><i id="ghostProg"></i></div>';
+    showBar();
+  });
+}
+function finishGhost(){
+  const prev = state.memories.xiaodeng[0];
+  const first = !state.day.done.ghost;
+  let line, logText;
+  if(prev && prev.date !== state.date){
+    line = '小灯提着小灯笼飘在前面，回头小声说：“今天我记得路了。不过，还是想让你陪着。”';
+    logText = '又陪小灯走完鬼屋的一段。小灯说：“今天我记得路了。不过，还是想让你陪着。”';
+  } else {
+    line = '小灯提着小灯笼，声音细细的：“谢谢你陪小灯走完这一段。其实我不是怕黑，我只是怕一个人。”';
+    logText = '举着光陪小灯走完鬼屋的一段。小灯说：“其实我不是怕黑，我只是怕一个人。”';
+  }
+  showBubble(ANCH.ghost, '小灯', line, 6000);
+  log('鬼屋', '小灯', logText, { mood: 9, item: first ? '一小瓶磷光' : null });
+  if(first) addMystery(STATIONS.ghost.mystery);
+  remember('xiaodeng', { date: state.date });
+  state.day.done.ghost = true;
+  save();
+  autoGhostOn = false;
+}
+async function actGhost(opts){
+  if(opts && opts.auto){
+    await autoGhost();
+    finishGhost();
+    await sleep(1500);
+    return;
+  }
+  const ok = await startGhostGame();
+  if(ok) finishGhost();
+}
+
+/* ----- 许愿池 ----- */
+function askWish(){
+  return new Promise(function(res){
+    interactBar.innerHTML =
+      '<div class="ib-title">许愿池</div>' +
+      '<div class="ib-q">往池里丢一枚星币，许个愿（不写也行）。</div>' +
+      '<div class="row"><input id="wishInput" maxlength="40" placeholder="写一句愿望…" autocomplete="off"><button class="opt default" id="wishGo">投币</button><button class="opt" id="wishSkip">只看不投</button></div>';
+    showBar();
+    const done = function(v){ hideBar(); res(v); };
+    $('#wishGo').onclick = function(){ done(($('#wishInput').value || '').trim()); };
+    $('#wishSkip').onclick = function(){ done(undefined); };
+    $('#wishInput').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#wishGo').click(); });
+    setTimeout(function(){ const el = $('#wishInput'); if(el) try{ el.focus(); }catch(e){} }, 60);
+  });
+}
+async function actWish(opts){
+  const pool = structures.pool;
+  let wish;
+  if(opts && opts.auto){
+    await sleep(700);
+    wish = pick(WISHES);
+  } else {
+    wish = await askWish();
+  }
+  if(wish === undefined){
+    pool.addRipple(POS.pool.x + rnd(-1,1), POS.pool.z + rnd(-0.6,0.6));
+    showBubble(ANCH.wish, '许愿池', '水面晃了晃，池底那些发光的愿望轻轻碰在一起，像在说悄悄话。', 4800);
+    log('许愿池', '许愿池', '在许愿池边站了一会儿，没投币，只看着池底那些发光的愿望。', { mood: 3 });
+  } else {
+    pool.tossCoin(POS.pool.x + rnd(-0.8,0.8), POS.pool.z + rnd(-0.5,0.5));
+    await sleep(320);
+    if(wish){
+      state.day.wishes.push(wish);
+      showBubble(ANCH.wish, '许愿池', '“叮——”星币沉下去，池底多了一颗发光的愿望：「' + wish + '」', 5200);
+      log('许愿池', '许愿池', '往许愿池里丢了一枚星币，许愿：“' + wish + '”。', { mood: 5 });
+    } else {
+      showBubble(ANCH.wish, '许愿池', '“叮——”星币沉下去了，谁也没说话，只听见水声。', 4600);
+      log('许愿池', '许愿池', '往许愿池里丢了一枚星币，没许愿，只听见“叮”的一声。', { mood: 4 });
+    }
+  }
+  if(!state.day.done.wish) addMystery(STATIONS.wish.mystery);
+  state.day.done.wish = true;
+  save();
+  await sleep(1200);
+}
+
+async function act(id, opts){
+  switch(id){
+    case 'ticket': return actTicket(opts);
+    case 'ferris': return actFerris(opts);
+    case 'carousel': return actCarousel(opts);
+    case 'popcorn': return actPopcorn(opts);
+    case 'ghost': return actGhost(opts);
+    case 'wish': return actWish(opts);
+  }
+}
+async function visitStation(id, opts){
+  const st = STATIONS[id];
+  if(!st) return;
+  await flyTo(st.arrive, (opts && opts.auto) ? 820 : 1000);
+  await act(id, opts || {});
+}
+async function manualVisit(id){
+  if(autoRunning || busy) return;
+  if(!isOpen()){ toast('园子已经睡了，按“新的一天”明天再来'); return; }
+  if(!STATIONS[id]) return;
+  busy = true; updateDock();
+  try{ await visitStation(id, { auto:false }); }
+  finally { busy = false; updateDock(); save(); }
+}
+function visitParade(){
+  if(!paradeStruct || !paradeStruct.active){ toast('花车还没出来呢（22:00 以后才有）'); return; }
+  if(state.day.parade){ toast('花车已经绕到园区那头去了，明天再来吧'); return; }
+  state.day.parade = true;
+  const p = paradeStruct.group.position;
+  showBubble(new THREE.Vector3(p.x, p.y + 2.6, p.z), '星屑号花车', '花车上的灯朝你眨了眨眼，撒下一张亮晶晶的彩纸。', 5200);
+  log('花车巡游', '星屑号', '闭园前的花车巡游经过眼前，车上的灯朝' + currentAvatarName() + '眨了眨眼，撒下一张彩纸。', { mood: 8, item: '巡游彩纸' });
+}
+
+/* ============================================================
+   15. 自动游园
+============================================================ */
+async function autoPlay(){
+  if(autoRunning) return getDiary();
+  if(busy){ toast('它正在忙，稍等一下'); return getDiary(); }
+  if(state.day.closed || state.clock >= 23*60){ toast('园子已经睡了，按“新的一天”再逛吧'); return getDiary(); }
+  autoRunning = true; busy = true; state.auto = true;
+  updateDock(); updateChips(); $('#tip3d').style.display = 'none';
+  try{
+    const all = ['ticket','ferris','carousel','popcorn','ghost','wish'];
+    const order = [];
+    if(!state.day.done.ticket) order.push('ticket');
+    const rest = shuffle(all.filter(function(id){ return id !== 'ticket' && !state.day.done[id]; }));
+    for(const id of rest){ if(order.length >= 5) break; order.push(id); }
+    if(order.length < 2){
+      const again = shuffle(all.slice());
+      for(const id of again){ if(order.length >= 3) break; if(!order.includes(id)) order.push(id); }
+    }
+    for(const id of order){
+      if(state.day.closed) break;
+      await visitStation(id, { auto:true });
+      await sleep(750);
+    }
+    if(!state.day.closed){
+      await flyTo(bird.home, 900);
+      if(!state.day.exitedAt) state.day.exitedAt = fmtTime(state.clock);
+      state.visits = (state.visits || 0) + 1;
+      if(state.day.mysteries.length === 0) addMystery(pick(EXTRA_MYSTERIES));
+      save(); renderAside();
+      launchFireworks();
+      toast('逛完啦，今日手账写好了');
+      if(window.innerWidth <= 920) $('#aside').classList.add('open');
+    }
+  } finally {
+    autoRunning = false; state.auto = false; busy = false;
+    hideBar(); updateDock(); updateChips(); save(); renderAside();
+  }
+  return getDiary();
+}
+function launchFireworks(){
+  const cols = ['#ffd98a','#ff9ab5','#9fe8ff','#c3b0ff','#b8ffcf'];
+  for(let i=0;i<5;i++){
+    setTimeout(function(){
+      const cx = rnd(-14, 14), cy = rnd(13, 20), cz = rnd(-16, -4);
+      const col = cols[i % cols.length];
+      for(let k=0;k<46;k++){
+        const th = Math.random()*Math.PI*2, ph = Math.acos(rnd(-1,1)), sp = rnd(3.2,7.5);
+        sparkFx.spawn(cx, cy, cz, Math.sin(ph)*Math.cos(th)*sp, Math.cos(ph)*sp, Math.sin(ph)*Math.sin(th)*sp, col, rnd(0.8,1.4), 2.6);
+      }
+      beep(880 - i*70, 0.25, 'triangle', 0.025);
+    }, i*380);
+  }
+}
+
+/* ============================================================
+   16. 指针交互（轨道相机 / 拖动摩天轮 / 点选设施）
+============================================================ */
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const tip = $('#tip3d');
+let hoverSid = null;
+let pointerState = null;
+
+function setNdcFromEvent(ev){
+  const r = canvas.getBoundingClientRect();
+  ndc.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+  ndc.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
+}
+function activePicks(){
+  const arr = [];
+  for(const id in STATIONS) arr.push(STATIONS[id].pick);
+  if(paradeStruct && paradeStruct.active) arr.push(paradeStruct.pick);
+  return arr;
+}
+function pickStation(ev){
+  setNdcFromEvent(ev); raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(activePicks(), false);
+  if(hits.length && hits[0].object.userData.sid) return hits[0].object.userData.sid;
+  return null;
+}
+function updateGhostTarget(ev){
+  setNdcFromEvent(ev); raycaster.setFromCamera(ndc, camera);
+  const ray = raycaster.ray;
+  if(Math.abs(ray.direction.y) < 1e-4) return;
+  const tHit = (1.2 - ray.origin.y) / ray.direction.y;
+  if(tHit > 0 && tHit < 300){
+    ghostGame.target.x = clamp(ray.origin.x + ray.direction.x * tHit, -4, 34);
+    ghostGame.target.z = clamp(ray.origin.z + ray.direction.z * tHit, -14, 26);
+  }
+}
+function hideTip(){ tip.style.display = 'none'; hoverSid = null; }
+
+canvas.addEventListener('pointerdown', function(ev){
+  if(ghostMode && !autoGhostOn){ updateGhostTarget(ev); return; }
+  if(autoRunning || busy || !isOpen()) return;
+  let sid = null;
+  try{ sid = pickStation(ev); }catch(e){}
+  pointerState = { x: ev.clientX, y: ev.clientY, lastX: ev.clientX, lastY: ev.clientY, at: performance.now(), moved: 0, sid: sid, ferris: (sid === 'ferris') };
+  try{ canvas.setPointerCapture(ev.pointerId); }catch(e){}
+  ev.preventDefault();
+});
+canvas.addEventListener('pointermove', function(ev){
+  if(ghostMode && !autoGhostOn){ updateGhostTarget(ev); hideTip(); canvas.style.cursor = 'crosshair'; return; }
+  if(pointerState){
+    const dx = ev.clientX - pointerState.lastX, dy = ev.clientY - pointerState.lastY;
+    pointerState.lastX = ev.clientX; pointerState.lastY = ev.clientY;
+    pointerState.moved += Math.hypot(dx, dy);
+    if(pointerState.moved > 5){
+      if(pointerState.ferris){
+        F.angle += dx * 0.013;
+        F.vel = clamp(dx * 0.7, -4.5, 4.5);
+      } else {
+        cam.az -= dx * 0.006;
+        cam.pol = clamp(cam.pol - dy * 0.005, 0.55, 1.45);
+      }
+      hideTip(); canvas.style.cursor = 'grabbing';
+    }
+    return;
+  }
+  // 悬停
+  if(autoRunning || busy || !isOpen() || ghostMode){ hideTip(); canvas.style.cursor = 'default'; return; }
+  let sid = null;
+  try{ sid = pickStation(ev); }catch(e){}
+  hoverSid = sid;
+  if(sid){
+    canvas.style.cursor = sid === 'ferris' ? 'grab' : 'pointer';
+    const st = STATIONS[sid];
+    tip.textContent = sid === 'parade' ? '星屑号花车 · 看它一眼' : (st.name + (st.npc && st.npc !== st.name ? ' · ' + st.npc : '') + (sid === 'ferris' ? ' · 拖动转轮盘' : ''));
+    tip.style.display = 'block';
+    const r = canvas.getBoundingClientRect();
+    tip.style.left = (ev.clientX - r.left + 16) + 'px';
+    tip.style.top = (ev.clientY - r.top + 18) + 'px';
+  } else {
+    canvas.style.cursor = 'grab';
+    tip.style.display = 'none';
+  }
+});
+function endPointer(ev){
+  const ps = pointerState; pointerState = null;
+  if(!ps) return;
+  if(ps.moved <= 6 && performance.now() - ps.at < 650){
+    handleClick(ps.sid);
+  }
+  if(ev) updateHoverCursor(ev);
+}
+function updateHoverCursor(ev){
+  if(ghostMode || autoRunning || busy || !isOpen()) return;
+  let sid = null; try{ sid = pickStation(ev); }catch(e){}
+  hoverSid = sid; canvas.style.cursor = sid ? (sid === 'ferris' ? 'grab' : 'pointer') : 'grab';
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', function(){ pointerState = null; });
+canvas.addEventListener('pointerleave', function(){ hideTip(); if(!pointerState) canvas.style.cursor = 'default'; });
+canvas.addEventListener('wheel', function(ev){
+  if(ghostMode) return;
+  cam.rad = clamp(cam.rad + ev.deltaY * 0.024, 16, 56);
+  ev.preventDefault();
+}, { passive: false });
+
+function handleClick(sid){
+  if(autoRunning || busy || ghostMode) return;
+  if(!isOpen()){ toast('园子已经睡了，按“新的一天”明天再来'); return; }
+  if(sid === 'parade'){ visitParade(); return; }
+  if(sid) manualVisit(sid);
+}
+
+/* ============================================================
+   17. 更新循环与渲染
+============================================================ */
+let lastTs = 0, lastClockMin = -1;
+
+function update(dt, t){
+  // 园内时钟：现实 2 秒 = 园内 1 分钟
+  if(!state.day.closed){
+    state.clock += dt * 0.5;
+    if(state.clock >= 23*60){ state.clock = 23*60; closePark(); }
+  }
+  // 轮盘 / 木马
+  F.vel += (F.base - F.vel) * Math.min(1, dt * 0.9);
+  F.angle += F.vel * dt;
+  C.vel += (C.base - C.vel) * Math.min(1, dt * 0.7);
+  C.angle += C.vel * dt;
+
+  // 形象飞行（二次贝塞尔）
+  if(bird.fly){
+    bird.t = Math.min(1, bird.t + dt*1000 / bird.dur);
+    const e = easeInOut(bird.t), m = 1 - e;
+    bird.pos.set(
+      m*m*bird.from.x + 2*m*e*bird.ctrl.x + e*e*bird.to.x,
+      m*m*bird.from.y + 2*m*e*bird.ctrl.y + e*e*bird.to.y,
+      m*m*bird.from.z + 2*m*e*bird.ctrl.z + e*e*bird.to.z
+    );
+    const dx = bird.to.x - bird.from.x, dz = bird.to.z - bird.from.z;
+    if(Math.hypot(dx, dz) > 0.1){
+      const want = Math.atan2(-dz, dx);
+      let d = want - bird.yaw;
+      while(d > Math.PI) d -= Math.PI*2;
+      while(d < -Math.PI) d += Math.PI*2;
+      bird.yaw += d * Math.min(1, dt*6);
+    }
+    if(bird.t >= 1){
+      bird.fly = false; bird.pos.copy(bird.to);
+      const f = bird.onArrive; bird.onArrive = null;
+      if(f) f();
+    }
+  }
+  // 形象更新
+  if(avatarState.plugin){
+    const g = avatarState.plugin.group;
+    g.position.copy(bird.pos);
+    g.rotation.y = bird.yaw;
+    if(avatarState.plugin.update) avatarState.plugin.update(t, dt, { flying: bird.fly, moodColor: moodColor() });
+  }
+  // 尾迹星屑
+  trailAcc += dt;
+  if(trailAcc > 0.075){
+    trailAcc = 0;
+    const c = moodColor();
+    trailFx.spawn(bird.pos.x + rnd(-0.25,0.25), bird.pos.y + rnd(-0.15,0.35), bird.pos.z + rnd(-0.25,0.25), rnd(-0.25,0.25), rnd(0.05,0.45), rnd(-0.25,0.25), c, rnd(0.6,1.0), 0.6);
+  }
+
+  // 设施更新
+  structures.ticket.update(t);
+  structures.ferris.update(t);
+  structures.carousel.update(t);
+  structures.popcorn.update(t);
+  structures.pool.update(t, dt);
+  structures.fireflies.rotation.y = t * 0.03;
+  structures.starsMat.opacity = 0.78 + 0.12 * Math.sin(t * 1.3) + (weather.id === 'meteor' ? 0.1 : 0);
+  structures.ticket.group.rotation.y = Math.sin(t*0.3)*0.012;
+
+  // 悬停光环
+  for(const id in STATIONS){
+    const st = STATIONS[id];
+    const on = hoverSid === id && !ghostMode && isOpen() && !autoRunning && !busy;
+    st.ringMesh.visible = on;
+    if(on){
+      const sc = 1 + 0.08 * Math.sin(t*5);
+      st.ringMesh.scale.set(sc, sc, 1);
+      st.ringMesh.material.opacity = 0.55 + 0.3 * Math.sin(t*5);
+    }
+  }
+
+  // 小灯 & 鬼屋手电
+  if(ghostMode){
+    if(autoGhostOn){
+      const a = t * 3.6;
+      ghostGame.target.x = ghostPos.x + Math.cos(a) * 1.5;
+      ghostGame.target.z = ghostPos.z + Math.sin(a) * 1.5;
+    }
+    const k = Math.min(1, dt * 1.6);
+    ghostPos.x += (ghostGame.target.x - ghostPos.x) * k;
+    ghostPos.z += (ghostGame.target.z - ghostPos.z) * k;
+    const dxg = ghostPos.x - ghostGame.target.x, dzg = ghostPos.z - ghostGame.target.z;
+    if(Math.hypot(dxg, dzg) < 3.0) ghostGame.progress += dt / 1.7;
+    ghostGame.progress = clamp(ghostGame.progress, 0, 1);
+    const el = $('#ghostProg');
+    if(el) el.style.width = Math.round(ghostGame.progress * 100) + '%';
+    if(ghostGame.progress >= 1){
+      ghostMode = false; hideBar();
+      const r = ghostGame.resolve; ghostGame.resolve = null;
+      const ar = ghostGame.autoResolve; ghostGame.autoResolve = null;
+      if(ar) ar(true);
+      if(r) r(true);
+    }
+  } else {
+    const k = Math.min(1, dt * 1.2);
+    ghostPos.x += (ghostBase.x - ghostPos.x) * k;
+    ghostPos.z += (ghostBase.z - ghostPos.z) * k;
+  }
+  ghostPos.y = ghostBase.y + Math.sin(t*2.4) * 0.12;
+  // 聚光灯 & 熄灯
+  if(ghostMode !== ghostDimmed){
+    ghostDimmed = ghostMode;
+    const f = ghostDimmed ? 0.1 : 1;
+    dimLights.forEach(function(l){ l.intensity = l.userData.base * f; });
+    spot.visible = ghostDimmed;
+  }
+  if(ghostMode){
+    spot.intensity = 130;
+    spot.position.set(ghostGame.target.x, 9.5, ghostGame.target.z + 3.5);
+    spotTarget.position.set(ghostGame.target.x, 0.6, ghostGame.target.z);
+    spotTarget.updateMatrixWorld();
+  }
+  if(ghostStruct){
+    ghostStruct.group.position.set(ghostPos.x, ghostPos.y, ghostPos.z);
+    ghostStruct.update(t);
+  }
+
+  // 花车
+  const paradeOn = state.clock >= 22*60 && state.clock < 23*60 && !state.day.closed;
+  if(paradeStruct && paradeStruct.active !== paradeOn){
+    paradeStruct.active = paradeOn;
+    paradeStruct.group.visible = paradeOn;
+    if(paradeOn) paradeStruct.t = 0;
+  }
+  if(paradeStruct && paradeStruct.active){
+    paradeStruct.t = (paradeStruct.t + dt * 0.028) % 1;
+    const p = paradeStruct.curve.getPointAt(paradeStruct.t);
+    const tan = paradeStruct.curve.getTangentAt(paradeStruct.t);
+    paradeStruct.group.position.set(p.x, 0.9 + Math.sin(t*2)*0.06, p.z);
+    paradeStruct.group.rotation.y = Math.atan2(-tan.z, tan.x);
+    paradeStruct.noteAcc += dt;
+    if(paradeStruct.noteAcc > 0.16){
+      paradeStruct.noteAcc = 0;
+      trailFx.spawn(p.x + rnd(-1.4,1.4), 0.8 + rnd(0,0.5), p.z + rnd(-0.6,0.6), rnd(-0.5,0.5), rnd(0.6,1.4), rnd(-0.5,0.5), pick(BULB_COLORS), rnd(0.8,1.3), -0.2);
+    }
+  }
+
+  // 粒子
+  trailFx.update(dt);
+  sparkFx.update(dt);
+
+  // 天气：雨 / 流星雨
+  if(weather.id === 'rain' && rainPts && rainPts.visible){
+    const arr = rainPts.geometry.attributes.position.array;
+    for(let i=0;i<arr.length;i+=3){
+      arr[i+1] -= dt * 20;
+      arr[i] -= dt * 2.2;
+      if(arr[i+1] < 0){ arr[i+1] = 24 + Math.random()*4; arr[i] = -34 + Math.random()*68; arr[i+2] = -22 + Math.random()*62; }
+    }
+    rainPts.geometry.attributes.position.needsUpdate = true;
+  } else if(weather.id === 'meteor'){
+    if(Math.random() < dt * 1.6){
+      const sx = rnd(-40, 10), sy = rnd(22, 34), sz = rnd(-34, -16);
+      const dx = rnd(6, 12), dy = rnd(-5, -3), dz = rnd(-2, 2);
+      for(let i=0;i<6;i++){
+        trailFx.spawn(sx + dx*i*0.12, sy + dy*i*0.12, sz + dz*i*0.12, dx*0.8, dy*0.8, dz*0.8, '#fff0c0', rnd(0.6,1.0), 0);
+      }
+    }
+  }
+
+  // 顶栏时钟
+  const cm = Math.floor(state.clock);
+  if(cm !== lastClockMin){ lastClockMin = cm; updateChips(); }
+}
+let trailAcc = 0;
+
+function frame(ts){
+  if(!lastTs) lastTs = ts;
+  const dt = Math.min(0.05, (ts - lastTs)/1000 || 0.016);
+  lastTs = ts;
+  const t = ts / 1000;
+  update(dt, t);
+  updateCamera();
+  renderer.render(scene, camera);
+  updateBubbleDOM();
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+   18. 顶栏 / 侧栏按钮事件
+============================================================ */
+$('#btnAuto').addEventListener('click', function(){ if(autoRunning || busy) return; autoPlay(); });
+$('#btnAside').addEventListener('click', function(){ $('#aside').classList.toggle('open'); });
+$('#asClose').addEventListener('click', function(){ $('#aside').classList.remove('open'); });
+$('#btnCopyMd').addEventListener('click', function(){ if(!state.day.log.length){ toast('手账还是空的'); return; } copyText(getMarkdown()); });
+$('#btnCopyJson').addEventListener('click', function(){ if(!state.day.log.length){ toast('手账还是空的'); return; } copyText(JSON.stringify(getDiary(), null, 2)); });
+$('#btnDownload').addEventListener('click', function(){
+  if(!state.day.log.length){ toast('手账还是空的'); return; }
+  try{
+    const blob = new Blob([getMarkdown()], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '星屑游乐园-手账-' + state.date + '.md';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 600);
+    toast('已生成手账文件');
+  }catch(e){ toast('下载失败，可以用“复制手账”'); }
+});
+$('#btnNewDay').addEventListener('click', newDay);
+$('#chipWeather').addEventListener('click', cycleWeather);
+$('#btnSound').addEventListener('click', function(){
+  state.soundOn = !state.soundOn; save(); updateChips();
+  if(state.soundOn) beep(660, 0.15, 'sine', 0.04);
+  toast(state.soundOn ? '声音：开' : '声音：关');
+});
+$$('.time-btn').forEach(function(b){ b.addEventListener('click', function(){ setClock(Number(b.dataset.min)); }); });
+
+/* ============================================================
+   19. 启动、形象初始化与对外接口
+============================================================ */
+function resolveInitialAvatarCfg(){
+  try{
+    const q = new URLSearchParams(location.search);
+    const qa = q.get('avatar');
+    if(qa === 'img' && q.get('img')){
+      return { type:'image', id:'query-image', label: q.get('aname') || '我的 Muse', name: q.get('aname') || 'Muse', image: q.get('img'), scale: Number(q.get('ascale')) || 1.9 };
+    }
+    if(qa) return qa;
+  }catch(e){}
+  if(state.avatar) return state.avatar;
+  if(window.MUSE_AVATAR) return window.MUSE_AVATAR;
+  if(typeof AVATAR_CONFIG !== 'undefined' && AVATAR_CONFIG) return AVATAR_CONFIG;
+  return 'paper-bird';
+}
+
+const api = {
+  version: '1.0-3d',
+  getState: function(){ return JSON.parse(JSON.stringify(state)); },
+  getDiary: getDiary,
+  getMarkdown: getMarkdown,
+  autoPlay: autoPlay,
+  enter: async function(){
+    if(!state.day.done.ticket){
+      busy = true; updateDock();
+      try{ await visitStation('ticket', { auto:false }); } finally { busy = false; updateDock(); }
+    }
+    return getDiary();
+  },
+  goTo: async function(id){ await manualVisit(id); return getDiary(); },
+  setClock: setClock,
+  newDay: newDay,
+  refreshWeather: cycleWeather,
+  setView: function(v){
+    if(!v) return;
+    if(typeof v.az === 'number') cam.az = v.az;
+    if(typeof v.pol === 'number') cam.pol = clamp(v.pol, 0.5, 1.45);
+    if(typeof v.rad === 'number') cam.rad = clamp(v.rad, 16, 56);
+    return { az: cam.az, pol: cam.pol, rad: cam.rad };
+  },
+  /* 给自动化 / Muse 用：返回设施在画布里的屏幕坐标（CSS 像素，相对画布左上角） */
+  getScreenPos: function(id){
+    const st = STATIONS[id];
+    if(!st) return null;
+    const v = st.pick.position.clone().project(camera);
+    return { x: (v.x * 0.5 + 0.5) * CW, y: (-v.y * 0.5 + 0.5) * CH };
+  },
+  /* —— Muse 形象（可插拔） —— */
+  registerAvatar: registerAvatar,
+  setAvatar: function(cfg){ return applyAvatar(cfg); },
+  getAvatar: getAvatarInfo,
+  listAvatars: function(){ return Object.keys(AvatarRegistry).map(function(id){ return { id:id, label: AvatarRegistry[id].label, name: AvatarRegistry[id].name }; }); },
+  clearAll: function(){ try{ localStorage.removeItem(KEY); }catch(e){} location.reload(); }
+};
+window.StardustPark = api;
+
+syncWeatherScene();
+updateChips(); updateDock();
+try{
+  applyAvatar(resolveInitialAvatarCfg());
+}catch(err){
+  console.warn('形象初始化失败，回退为 paper-bird：', err);
+  try{ applyAvatar('paper-bird'); }catch(e2){}
+}
+renderAside();
+requestAnimationFrame(frame);
+
+// 开场欢迎气泡
+if(!state.day.entered && !state.day.log.length && !state.day.closed){
+  showBubble(ANCH.ticket, '票根先生', '“' + currentAvatarName() + '，晚上好。点一点园子里的设施带我去玩，或者让我自己逛一圈。”', 6500, 500);
+}
+window.dispatchEvent(new Event('stardustpark:ready'));
+
+})();
+</script>
+</body>
+</html>
