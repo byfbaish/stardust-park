@@ -496,6 +496,16 @@ function placeOnCurve(curve, u, obj, offset){
 }
 function updateV2(dt, t){
   const S = structures;
+  // 地标光柱：黄昏渐显、入夜最亮；鬼屋关卡里退暗，不抢手电的光
+  if(S.beacons){
+    const nf = ((typeof envCur !== 'undefined' && envCur) ? clamp(envCur.stars, 0, 1) : 0) * ((typeof ghostMode !== 'undefined' && ghostMode) ? 0.18 : 1);
+    for(const b of S.beacons){
+      b.mat.opacity = b.base * nf;
+      b.mesh.visible = nf > 0.015;
+      b.mesh.rotation.z = b.tilt + Math.sin(t * 0.33 + b.ph) * 0.045;
+      b.mesh.rotation.x = Math.cos(t * 0.27 + b.ph) * 0.035;
+    }
+  }
   // 钟楼指针
   if(S.clockTower){
     const hm = state.clock / 60;

@@ -205,8 +205,40 @@
 
   #glFail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;z-index:9;background:#070a1e;color:#f6ecd9;font-size:15px;line-height:1.9}
 
+  /* ===== 园区导览小地图 ===== */
+  #minimap{
+    position:absolute;left:12px;top:12px;z-index:4;width:208px;padding:8px 8px 7px;border-radius:14px;
+    border:1px solid rgba(255,217,138,.35);background:rgba(8,11,32,.72);backdrop-filter:blur(8px);
+    box-shadow:0 10px 28px rgba(0,0,0,.4);user-select:none;-webkit-user-select:none;transition:width .2s ease;
+  }
+  .mm-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;letter-spacing:1px;color:var(--gold);padding:0 2px 4px}
+  #mmToggle{border:0;background:rgba(255,255,255,.08);color:var(--muted);width:20px;height:20px;border-radius:50%;cursor:pointer;font-size:11px;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  #mmToggle:hover{color:var(--gold);background:rgba(255,217,138,.18)}
+  #mmBody{display:block}
+  #mmSvg{display:block;width:100%;height:auto;border-radius:9px;background:rgba(7,12,30,.5)}
+  .mm-hint{font-size:10.5px;color:var(--muted);text-align:center;margin-top:4px;letter-spacing:.3px;white-space:nowrap}
+  #minimap.collapsed{width:auto}
+  #minimap.collapsed #mmBody{display:none}
+  #minimap.collapsed .mm-head{padding-bottom:0}
+  #mmSvg .mm-pin{cursor:pointer}
+  #mmSvg .mm-pin circle{fill:rgba(8,11,32,.88);stroke:rgba(255,217,138,.6);stroke-width:1;transition:.15s}
+  #mmSvg .mm-pin:hover circle{fill:rgba(255,217,138,.28);stroke:#ffe1a3;stroke-width:1.5}
+  #mmSvg .mm-pin text{font-size:9px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  #mmSvg .mm-dot{stroke:#070a1c;stroke-width:1;pointer-events:none}
+
+  /* ===== 游园指南 ===== */
+  #guideMask{position:absolute;inset:0;z-index:7;display:none;align-items:center;justify-content:center;background:rgba(3,5,18,.55);backdrop-filter:blur(3px);padding:18px}
+  #guideMask.open{display:flex}
+  #guideCard{width:min(440px,94%);max-height:86%;overflow:auto;background:rgba(12,14,40,.96);border:1px solid rgba(255,217,138,.32);border-radius:18px;padding:18px 20px 16px;box-shadow:0 22px 60px rgba(0,0,0,.55);font-size:13.5px;line-height:1.8}
+  #guideCard h3{margin:0 0 8px;font-family:var(--serif);font-size:19px;color:var(--gold);letter-spacing:1.5px}
+  #guideCard ul{margin:6px 0 12px;padding-left:18px}
+  #guideCard li{margin:3px 0}
+  #guideCard .k{color:var(--gold);font-weight:600}
+  #guideClose{margin-top:4px;width:100%}
+
   /* ===== 窄屏 ===== */
   @media (max-width: 920px){
+    #minimap{width:178px}
     .brand .sub{display:none}
     aside{
       position:absolute;right:0;top:0;bottom:0;z-index:8;width:min(88vw,350px);
@@ -222,6 +254,9 @@
     .brand .logo{font-size:19px}
     .chip{padding:4px 9px;font-size:11.5px}
     .btn{padding:9px 15px;font-size:13px}
+    #minimap{left:8px;top:8px;width:146px;padding:6px 6px 5px}
+    #minimap.collapsed{width:auto}
+    .mm-hint{display:none}
   }
 </style>
 </head>
@@ -245,6 +280,7 @@
         <button class="time-btn" data-min="1325">花车</button>
         <button class="time-btn" data-min="1380">闭园</button>
       </div>
+      <button class="icon-btn" id="btnGuide" title="游园指南" aria-label="游园指南">?</button>
       <button class="icon-btn" id="btnSound" title="声音开关" aria-label="声音开关">♪</button>
     </div>
   </header>
@@ -256,6 +292,25 @@
       <div class="stage-vignette"></div>
       <div id="bubbleBox"><div class="bb-name"></div><div class="bb-text"></div></div>
       <div id="tip3d"></div>
+      <div id="minimap" aria-label="园区导览">
+        <div class="mm-head"><span>✦ 园区导览</span><button id="mmToggle" title="收起/展开地图" aria-label="收起或展开地图">−</button></div>
+        <div id="mmBody">
+          <svg id="mmSvg" viewBox="0 0 220 190" role="img" aria-label="星屑游乐园地图"></svg>
+          <div class="mm-hint">点地标看过去 · 星点=当前位置</div>
+        </div>
+      </div>
+      <div id="guideMask">
+        <div id="guideCard">
+          <h3>✦ 游园指南</h3>
+          <ul>
+            <li><span class="k">看</span>：按住拖动旋转视角；滚轮缩放；手机单指转、双指捏合缩放 / 拖动。</li>
+            <li><span class="k">玩</span>：点设施或地标的光环互动；点地面会撒起一圈星屑；左上角地图点地标可把镜头移过去。</li>
+            <li><span class="k">逛</span>：7 条大道与 7 面分区旗幡围绕中央「星冠缪斯」许愿池；白天看云，黄昏点灯，入夜地标光柱升起。</li>
+            <li><span class="k">偶遇</span>：22:00 花车巡游；鬼屋可走进去玩；旋转木马、过山车、小列车都能坐。</li>
+          </ul>
+          <button class="btn btn-primary" id="guideClose">知道了，开始游园</button>
+        </div>
+      </div>
       <div id="interactBar"></div>
       <div id="toast"></div>
       <div id="glFail">当前环境没有可用的 WebGL，3D 游乐园暂时打不开。<br>请换一个支持 WebGL 的浏览器或开启硬件加速。</div>
@@ -455,10 +510,11 @@ function isOpen(){ return !state.day.closed && state.clock >= 17*60 && state.clo
 ============================================================ */
 const canvas = $('#gl');
 const stageEl = $('#stage');
+let renderPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 let renderer = null;
 try{
   renderer = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(renderPixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
 }catch(e){
@@ -477,7 +533,8 @@ let CW = 800, CH = 600;
 function resize(){
   const r = stageEl.getBoundingClientRect();
   CW = Math.max(300, r.width); CH = Math.max(300, r.height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(renderPixelRatio);
   renderer.setSize(CW, CH, false);
   camera.aspect = CW / CH;
   camera.updateProjectionMatrix();
@@ -1316,6 +1373,30 @@ function buildPool(){
   };
 }
 
+/* ----- 分区旗幡贴图（竖向文字，挂在广场灯柱上） ----- */
+function makeBannerTex(text, c1, c2){
+  const cvs = document.createElement('canvas'); cvs.width = 128; cvs.height = 384;
+  const x = cvs.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 384);
+  g.addColorStop(0, c2); g.addColorStop(0.55, c1); g.addColorStop(1, '#160f38');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 384);
+  x.strokeStyle = 'rgba(255,225,170,.85)'; x.lineWidth = 4; x.strokeRect(5, 5, 118, 374);
+  x.strokeStyle = 'rgba(255,225,170,.35)'; x.lineWidth = 1.5; x.strokeRect(12, 12, 104, 360);
+  x.fillStyle = 'rgba(8,10,30,.85)'; x.beginPath(); x.moveTo(0, 384); x.lineTo(64, 350); x.lineTo(128, 384); x.closePath(); x.fill();
+  x.fillStyle = 'rgba(255,225,170,.95)'; x.font = '700 30px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('✦', 64, 42);
+  x.font = '700 38px "KaiTi","STKaiti","Kaiti SC","Songti SC",serif';
+  const chars = Array.from(text);
+  const step = Math.min(46, 280 / Math.max(1, chars.length));
+  const y0 = 70 + (280 - step * chars.length) / 2;
+  x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 6; x.shadowOffsetY = 2;
+  x.fillStyle = '#fff4dc';
+  chars.forEach(function(ch, i){ x.fillText(ch, 64, y0 + i * step + step / 2); });
+  const tex = new THREE.CanvasTexture(cvs);
+  if(THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /* ----- 入口拱门 + 灯柱 + 花串灯 ----- */
 function buildArchAndLamps(){
   // 入口拱门：正南轴线（广场 ↔ 南门大道中段）
@@ -1341,12 +1422,31 @@ function buildArchAndLamps(){
   // 灯柱：沿中央广场环路外缘 7 根（半径 11.9，避开各放射大道路口）
   const poleMat = stdMat(0x2c2a5c, { metalness: 0.3, roughness: 0.5 });
   const poles = [[9.12, 9.65], [5.03, 12.78], [-5.03, 12.78], [-9.12, 9.65], [-11.72, -0.07], [-8.70, -6.11], [8.84, -5.96]];
+  const bannerDefs = [
+    ['许愿湖畔', '#0f6e8c', '#4fd6e8'],
+    ['星屑大道', '#8c3f6a', '#ff9ab5'],
+    ['木马花园', '#7a3a86', '#ffb3d9'],
+    ['云端市集', '#8a4b2a', '#ffcf85'],
+    ['星环大道', '#3f3a8c', '#b7b0ff'],
+    ['星轮剧场', '#6a2f8f', '#e0a9ff'],
+    ['迷雾庄园', '#2f2f6a', '#a8b8ff']
+  ];
+  const bannerArmMat = stdMat(0x3b2a5c, { metalness: 0.3, roughness: 0.5 });
   const poleGlows = [];
-  for(const p of poles){
+  for(let pi = 0; pi < poles.length; pi++){
+    const p = poles[pi];
     const grp = new THREE.Group(); grp.position.set(p[0], 0, p[1]);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 8), poleMat); pole.position.y = 2.3; grp.add(pole);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), emiMat(0xffd98a, 2.0)); lamp.position.y = 4.72; grp.add(lamp);
     const glow = makeGlowSprite(0xffd98a, 2.4, 0.65); glow.position.y = 4.72; grp.add(glow);
+    // 分区旗幡：朝广场外侧展开，双面可见
+    const bd = bannerDefs[pi % bannerDefs.length];
+    const dirx = p[0] / 11.9, dirz = p[1] / 11.9, byaw = Math.atan2(dirx, dirz);
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 1.72), new THREE.MeshBasicMaterial({ map: makeBannerTex(bd[0], bd[1], bd[2]), side: THREE.DoubleSide }));
+    cloth.position.set(dirx * 0.46, 2.92, dirz * 0.46); cloth.rotation.y = byaw; grp.add(cloth);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.54), bannerArmMat);
+    arm.position.set(dirx * 0.27, 3.82, dirz * 0.27); arm.rotation.y = byaw; grp.add(arm);
+    const arm2 = arm.clone(); arm2.position.y = 2.04; arm2.scale.set(0.75, 0.75, 1); grp.add(arm2);
     scene.add(grp); poleGlows.push(glow);
   }
   structures.poleGlows = poleGlows;

@@ -245,19 +245,57 @@ function updateAmbient(t, dt){
 /* ============================================================
    11. 音效
 ============================================================ */
-let actx = null;
-function beep(freq, dur, type, gain){
-  if(!state.soundOn) return;
+let actx = null, ambientGain = null;
+function ensureAudio(){
+  if(actx){
+    if(actx.state === 'suspended'){ try{ actx.resume(); }catch(e){} }
+    return actx;
+  }
   try{
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if(actx.state === 'suspended') actx.resume();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type || 'sine'; o.frequency.value = freq;
-    g.gain.setValueAtTime(gain || 0.04, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + (dur || 0.15));
-    o.connect(g); g.connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + (dur || 0.15) + 0.02);
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    ambientGain = actx.createGain();
+    ambientGain.gain.value = state.soundOn ? 0.55 : 0;
+    ambientGain.connect(actx.destination);
+  }catch(e){ actx = null; }
+  return actx;
+}
+function beep(freq, dur, type, gain, when, bus){
+  if(!state.soundOn) return;
+  const ac = ensureAudio(); if(!ac) return;
+  try{
+    const t0 = (when || 0) + ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(gain || 0.04, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + (dur || 0.15));
+    o.connect(g); g.connect(bus || ac.destination);
+    o.start(t0); o.stop(t0 + (dur || 0.15) + 0.03);
   }catch(e){}
+}
+/* 轻量环境音乐盒：首次点击/按键后才会出声；白天稀疏、黄昏入夜更密，带一点低音铺底 */
+const MUSIC_BOX = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+function ambientNote(){
+  if(!actx || !ambientGain || !state.soundOn || document.hidden || actx.state !== 'running') return;
+  const night = (typeof envCur !== 'undefined' && envCur) ? clamp(envCur.stars, 0, 1) : 0.5;
+  const now = actx.currentTime;
+  const play = function(freq, delay, dur, vol, type){
+    try{
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'triangle'; o.frequency.setValueAtTime(freq, now + delay);
+      g.gain.setValueAtTime(0.0001, now + delay);
+      g.gain.exponentialRampToValueAtTime(vol, now + delay + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      o.connect(g); g.connect(ambientGain);
+      o.start(now + delay); o.stop(now + delay + dur + 0.05);
+    }catch(e){}
+  };
+  const idx = Math.floor(Math.random() * MUSIC_BOX.length);
+  play(MUSIC_BOX[idx], 0, 1.9 + night * 0.5, 0.020 + Math.random() * 0.010, 'triangle');
+  if(Math.random() < 0.42){
+    const idx2 = (idx + (Math.random() < 0.5 ? 1 : 2)) % MUSIC_BOX.length;
+    play(MUSIC_BOX[idx2], 0.22 + Math.random() * 0.12, 1.5, 0.011 + Math.random() * 0.006, 'sine');
+  }
+  if(Math.random() < 0.15) play(idx % 2 ? 130.81 : 98.0, 0, 4.0, 0.026, 'sine');
 }
 function chime(){
   const notes = [523.25, 587.33, 659.25, 783.99, 880];
@@ -833,6 +871,82 @@ function visitorSay(text, opts){
 }
 
 /* ============================================================
+   15.5 园区导览小地图（SVG，可点地标聚焦；实时显示两位角色位置）
+============================================================ */
+const MM_W = 220, MM_H = 190, MM_PAD = 8;
+const MM_SX = (MM_W - MM_PAD * 2) / 112, MM_SZ = (MM_H - MM_PAD * 2) / 96;
+const mmX = function(x){ return +(MM_PAD + (x + 56) * MM_SX).toFixed(1); };
+const mmY = function(z){ return +(MM_PAD + (z + 48) * MM_SZ).toFixed(1); };
+const MM_PINS = [
+  { sid: 'wish', x: 0, z: 2, icon: '⛲', name: '许愿池·星冠缪斯', rad: 33 },
+  { sid: 'ticket', x: -7.2, z: 17.9, icon: '🎟', name: '售票亭', rad: 28 },
+  { sid: 'ferris', x: -13.4, z: -9.2, icon: '🎡', name: '摩天轮', rad: 40 },
+  { sid: 'carousel', x: -18, z: 13, icon: '🎠', name: '旋转木马', rad: 36 },
+  { sid: 'popcorn', x: 14.6, z: 6.2, icon: '🍿', name: '爆米花摊', rad: 28 },
+  { sid: 'ghost', x: 15.5, z: -8.5, icon: '👻', name: '迷雾庄园', rad: 40 },
+  { sid: 'coaster', x: -33, z: -11, icon: '🎢', name: '星环过山车', rad: 44 },
+  { sid: 'theater', x: -15, z: -20, icon: '🎭', name: '星光剧场', rad: 40 },
+  { sid: 'lake', x: 28, z: 6, icon: '🦢', name: '许愿湖', rad: 40 },
+  { sid: 'train', x: -30.5, z: 17.3, icon: '🚝', name: '星环列车站', rad: 42 },
+  { sid: 'sweet', x: -16.4, z: 4.8, icon: '🍭', name: '云朵甜品车', rad: 30 }
+];
+function buildMinimap(){
+  const svg = $('#mmSvg'); if(!svg) return;
+  let s = '';
+  const cx = mmX(0), cz2 = mmY(-2);
+  s += '<ellipse cx="' + cx + '" cy="' + cz2 + '" rx="' + (56 * MM_SX).toFixed(1) + '" ry="' + (46 * MM_SZ).toFixed(1) + '" fill="rgba(14,30,40,.78)" stroke="rgba(255,217,138,.34)" stroke-width="1.2"/>';
+  s += '<ellipse cx="' + mmX(28) + '" cy="' + mmY(6) + '" rx="' + (8.7 * MM_SX).toFixed(1) + '" ry="' + (8.2 * MM_SZ).toFixed(1) + '" fill="rgba(47,143,208,.78)" stroke="rgba(159,232,255,.55)" stroke-width="1"/>';
+  s += '<ellipse cx="' + mmX(0) + '" cy="' + mmY(30.2) + '" rx="' + (26 * MM_SX).toFixed(1) + '" ry="' + (6 * MM_SZ).toFixed(1) + '" fill="none" stroke="rgba(255,154,181,.35)" stroke-width="1" stroke-dasharray="3 3"/>';
+  // 中央广场 + 环路 + 9 条放射/外环大道（与 3D 路网同构的示意）
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (11.5 * MM_SX).toFixed(1) + '" fill="rgba(168,150,206,.22)" stroke="rgba(255,217,138,.22)" stroke-width="1"/>';
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (6 * MM_SX).toFixed(1) + '" fill="none" stroke="rgba(214,202,236,.5)" stroke-width="2.2"/>';
+  const spokes = [
+    [[0, 8], [0, 21.4]],
+    [[0, -4.2], [0, -14]],
+    [[6, 2], [15.2, 1.8], [18.3, 7.8]],
+    [[-6, 2], [-16.4, 2.4]],
+    [[-4.2, 6.2], [-11.8, 9.1]],
+    [[-5.2, -1.0], [-13.4, -5.6], [-26.4, -4.2]],
+    [[-3.4, -3.0], [-9.8, -12.3]],
+    [[0, 21.4], [-8.5, 21.8], [-17.2, 21.4], [-24.8, 20.2], [-24.8, 11]]
+  ];
+  for(const pts of spokes){
+    s += '<polyline points="' + pts.map(function(p){ return mmX(p[0]) + ',' + mmY(p[1]); }).join(' ') + '" fill="none" stroke="rgba(214,202,236,.48)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  // 中央许愿池
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (4.2 * MM_SX).toFixed(1) + '" fill="rgba(47,143,208,.85)" stroke="rgba(255,217,138,.85)" stroke-width="1"/>';
+  s += '<text x="' + mmX(0) + '" y="' + mmY(2) + '" font-size="8" text-anchor="middle" dominant-baseline="central" fill="#ffe6a0" style="pointer-events:none">✦</text>';
+  for(const p of MM_PINS){
+    const px = mmX(p.x), py = mmY(p.z);
+    s += '<g class="mm-pin" data-sid="' + p.sid + '"><title>' + escapeHtml(p.name) + '</title><circle cx="' + px + '" cy="' + py + '" r="7"/><text x="' + px + '" y="' + py + '">' + p.icon + '</text></g>';
+  }
+  s += '<circle id="mmDotVisitor" class="mm-dot" r="2.7" fill="#ffb347" cx="' + mmX(0.8) + '" cy="' + mmY(15.6) + '"/>';
+  s += '<circle id="mmDotMuse" class="mm-dot" r="3" fill="#fff1c5" cx="' + mmX(-0.8) + '" cy="' + mmY(15.6) + '"/>';
+  svg.innerHTML = s;
+  svg.addEventListener('click', function(ev){
+    const g = ev.target && ev.target.closest ? ev.target.closest('.mm-pin') : null;
+    if(g) mmFocus(g.getAttribute('data-sid'));
+  });
+  updateMinimapDots();
+}
+function mmFocus(sid){
+  if(typeof ghostRide !== 'undefined' && ghostRide.active) return;
+  const p = MM_PINS.find(function(q){ return q.sid === sid; });
+  if(!p) return;
+  cam.tx = p.x; cam.tz = p.z; cam.ty = (sid === 'wish') ? 4.6 : 3.6; cam.rad = p.rad;
+  hideTip();
+  toast('镜头已转向「' + p.name + '」', 1600);
+  beep(740, 0.12, 'sine', 0.03);
+  beep(1110, 0.18, 'sine', 0.018, 0.06);
+}
+function updateMinimapDots(){
+  const m = document.getElementById('mmDotMuse'), v = document.getElementById('mmDotVisitor');
+  if(!m || !v) return;
+  if(museActor){ m.setAttribute('cx', mmX(museActor.pos.x)); m.setAttribute('cy', mmY(museActor.pos.z)); }
+  if(visitorActor){ v.setAttribute('cx', mmX(visitorActor.pos.x)); v.setAttribute('cy', mmY(visitorActor.pos.z)); }
+}
+
+/* ============================================================
    16. 指针交互（多指手势：单指/左键拖动旋转 · 滚轮/双指捏合缩放 · 双指拖动旋转 · 点选设施 · 拖动摩天轮）
 ============================================================ */
 const raycaster = new THREE.Raycaster();
@@ -841,8 +955,55 @@ const tip = $('#tip3d');
 let hoverSid = null;
 const ptrs = new Map();          // pointerId -> { x, y, lx, ly }
 let gestureMode = 'none';        // none | orbitOrClick | ferris | pinch
-let gestureMoved = 0, gestureDownAt = 0, gestureSid = null;
+let gestureMoved = 0, gestureDownAt = 0, gestureSid = null, gestureDownEv = null;
 let pinchDist = 0, pinchRad = 0;
+
+/* 点击地面的星屑反馈（涟漪星环 + 粒子 + 轻音） */
+const tapRings = [];
+for(let i = 0; i < 4; i++){
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.35, 0.52, 36),
+    new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; ring.visible = false;
+  scene.add(ring);
+  tapRings.push({ mesh: ring, active: false, t: 0, life: 0.65 });
+}
+let tapRingCursor = 0;
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _tapVec = new THREE.Vector3();
+function groundSparkle(ev){
+  if(!ev || ghostRide.active) return;
+  try{
+    setNdcFromEvent(ev); raycaster.setFromCamera(ndc, camera);
+    if(!raycaster.ray.intersectPlane(groundPlane, _tapVec)) return;
+    if(Math.abs(_tapVec.x) > 70 || Math.abs(_tapVec.z) > 55) return;
+    const r = tapRings[tapRingCursor]; tapRingCursor = (tapRingCursor + 1) % tapRings.length;
+    r.mesh.position.set(_tapVec.x, 0.08, _tapVec.z); r.mesh.visible = true; r.active = true; r.t = 0;
+    r.mesh.scale.setScalar(0.35); r.mesh.material.opacity = 0.9;
+    r.mesh.material.color.set(pick(BULB_COLORS));
+    for(let i = 0; i < 12; i++){
+      const a = i / 12 * Math.PI * 2 + rnd(-0.18, 0.18), sp = rnd(0.45, 1.25);
+      sparkFx.spawn(_tapVec.x + Math.cos(a) * 0.18, 0.14, _tapVec.z + Math.sin(a) * 0.18,
+        Math.cos(a) * sp, rnd(1.1, 2.5), Math.sin(a) * sp, pick(BULB_COLORS), rnd(0.55, 0.95), 2.4);
+    }
+    sparkFx.spawn(_tapVec.x, 0.35, _tapVec.z, 0, 2.8, 0, '#fff4d6', 0.9, 3.0);
+    const base = 660 + Math.floor(Math.random() * 3) * 110;
+    beep(base, 0.12, 'sine', 0.022);
+    beep(base * 1.5, 0.2, 'sine', 0.014, 0.06);
+  }catch(e){}
+}
+function updateTapRings(dt){
+  for(const r of tapRings){
+    if(!r.active) continue;
+    r.t += dt;
+    const k = r.t / r.life;
+    if(k >= 1){ r.active = false; r.mesh.visible = false; continue; }
+    const s = 0.35 + k * 4.8;
+    r.mesh.scale.setScalar(s);
+    r.mesh.material.opacity = (1 - k) * 0.85;
+  }
+}
 
 function setNdcFromEvent(ev){
   const r = canvas.getBoundingClientRect();
@@ -868,6 +1029,7 @@ canvas.addEventListener('pointerdown', function(ev){
   if(ghostRide.active){ try{ ghostRidePointer(ev, 'down'); }catch(e){} ev.preventDefault(); return; }
   if(ptrs.size === 0){
     gestureMoved = 0; gestureDownAt = performance.now(); gestureSid = null;
+    gestureDownEv = { clientX: ev.clientX, clientY: ev.clientY };
     try{ gestureSid = pickStation(ev); }catch(e){}
     gestureMode = (gestureSid === 'ferris') ? 'ferris' : 'orbitOrClick';
   }
@@ -944,7 +1106,10 @@ function endPointer(ev){
   ptrs.delete(ev.pointerId);
   if(ptrs.size === 0){
     const dur = performance.now() - gestureDownAt;
-    if(gestureMode !== 'pinch' && gestureMoved <= 6 && dur < 650) handleClick(gestureSid);
+    if(gestureMode !== 'pinch' && gestureMoved <= 6 && dur < 650){
+      if(gestureSid) handleClick(gestureSid);
+      else groundSparkle(gestureDownEv);
+    }
     canvas.style.cursor = 'grab';
     gestureMode = 'none';
   } else if(ptrs.size === 1){
@@ -972,7 +1137,17 @@ function handleClick(sid){
 /* ============================================================
    17. 更新循环与渲染
 ============================================================ */
-let lastTs = 0, lastClockMin = -1, trailAcc = 0, ambientT = 0;
+let lastTs = 0, lastClockMin = -1, trailAcc = 0, ambientT = 0, mmDotAcc = 0;
+let perfAcc = 0, perfFrames = 0, perfCooldown = 0, softGL = null;
+function isSoftwareGL(){
+  try{
+    if(!renderer) return false;
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rn = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return /swiftshader|llvmpipe|software/i.test(String(rn));
+  }catch(e){ return false; }
+}
 
 function update(dt, t){
   // 园内时钟：现实 2 秒 = 园内 1 分钟
@@ -1078,6 +1253,20 @@ function update(dt, t){
 
   trailFx.update(dt);
   sparkFx.update(dt);
+  updateTapRings(dt);
+
+  // 轻量环境音乐盒（首次交互后启用；关闭声音即静音）
+  ambientT -= dt;
+  if(ambientT <= 0){
+    const night = envCur ? clamp(envCur.stars, 0, 1) : 0.4;
+    ambientT = night > 0.45 ? rnd(0.85, 1.85) : rnd(1.6, 3.2);
+    if(actx && state.soundOn && !document.hidden) ambientNote();
+  }
+  if(ambientGain) ambientGain.gain.value = state.soundOn ? 0.55 : 0;
+
+  // 导览地图上的角色位置（低频刷新）
+  mmDotAcc += dt;
+  if(mmDotAcc > 0.12){ mmDotAcc = 0; updateMinimapDots(); }
 
   if(weather.id === 'rain' && rainPts && rainPts.visible){
     const arr = rainPts.geometry.attributes.position.array;
@@ -1102,9 +1291,30 @@ function update(dt, t){
 
 function frame(ts){
   if(!lastTs) lastTs = ts;
-  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+  const rawDt = (ts - lastTs) / 1000;
+  const dt = Math.min(0.05, rawDt || 0.016);
   lastTs = ts;
   const t = ts / 1000;
+  // 自适应分辨率：真实 GPU 上连续低帧时逐级降像素比；软件渲染（无头测试）不动
+  if(softGL === null) softGL = isSoftwareGL();
+  if(!softGL && typeof renderPixelRatio === 'number' && renderer){
+    if(rawDt > 0 && rawDt < 0.5){ perfAcc += rawDt; perfFrames++; }
+    perfCooldown -= rawDt || 0;
+    if(perfFrames >= 45){
+      const avg = perfAcc / perfFrames;
+      perfAcc = 0; perfFrames = 0;
+      if(perfCooldown <= 0){
+        const basePR = Math.min(window.devicePixelRatio || 1, 1.5);
+        if(avg > 1 / 25 && renderPixelRatio > 0.76){
+          renderPixelRatio = Math.max(0.75, +(renderPixelRatio - 0.25).toFixed(2));
+          renderer.setPixelRatio(renderPixelRatio); perfCooldown = 4;
+        } else if(avg < 1 / 52 && renderPixelRatio < basePR - 0.01){
+          renderPixelRatio = Math.min(basePR, +(renderPixelRatio + 0.25).toFixed(2));
+          renderer.setPixelRatio(renderPixelRatio); perfCooldown = 6;
+        }
+      }
+    }
+  }
   update(dt, t);
   updateV2(dt, t);
   if(ghostRide.active) updateGhostCamera(dt, t); else updateCamera();
@@ -1137,9 +1347,26 @@ $('#btnDownload').addEventListener('click', function(){
 });
 $('#btnNewDay').addEventListener('click', newDay);
 $('#chipWeather').addEventListener('click', cycleWeather);
+$('#btnGuide').addEventListener('click', function(){ $('#guideMask').classList.add('open'); });
+$('#guideClose').addEventListener('click', function(){ $('#guideMask').classList.remove('open'); });
+$('#guideMask').addEventListener('click', function(ev){ if(ev.target === this) this.classList.remove('open'); });
+$('#mmToggle').addEventListener('click', function(){
+  const el = $('#minimap');
+  const col = el.classList.toggle('collapsed');
+  this.textContent = col ? '+' : '−';
+});
+window.addEventListener('pointerdown', function(){
+  ensureAudio();
+  if(typeof ambientT === 'number' && ambientT > 0.9) ambientT = 0.35;
+}, { passive: true, capture: true });
+window.addEventListener('keydown', function(){ ensureAudio(); }, { passive: true });
 $('#btnSound').addEventListener('click', function(){
   state.soundOn = !state.soundOn; save(); updateChips();
-  if(state.soundOn) beep(660, 0.15, 'sine', 0.04);
+  if(state.soundOn){
+    ensureAudio();
+    if(ambientGain) ambientGain.gain.value = 0.55;
+    beep(660, 0.15, 'sine', 0.04);
+  } else if(ambientGain){ ambientGain.gain.value = 0; }
   toast(state.soundOn ? '声音：开' : '声音：关');
 });
 $$('.time-btn').forEach(function(b){ b.addEventListener('click', function(){ setClock(Number(b.dataset.min)); }); });
@@ -1182,6 +1409,7 @@ actors.muse = museActor; actors.visitor = visitorActor; currentActor = museActor
 
 syncWeatherScene();
 updateChips();
+try{ buildMinimap(); }catch(err){ console.warn('导览地图初始化失败：', err); }
 try{ applyAvatar(resolveInitialAvatarCfg('muse'), 'muse'); }
 catch(err){ console.warn('Muse 形象初始化失败，回退为 jolly：', err); try{ applyAvatar('jolly', 'muse'); }catch(e2){} }
 try{ applyAvatar(resolveInitialAvatarCfg('visitor'), 'visitor'); }

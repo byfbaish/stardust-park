@@ -823,6 +823,38 @@ function buildGhostInterior(){
   G.traverse(function(o){ if(o.userData && o.userData.eye) structures.ghostInterior.armorEyes.push(o.userData.eye); });
 }
 
+/* ----- 地标夜间光柱（weenie 视觉磁铁：钟楼 / 摩天轮 / 过山车 / 湖 / 鬼屋） ----- */
+function buildStarBeacons(){
+  const cvs = document.createElement('canvas'); cvs.width = 8; cvs.height = 128;
+  const cx = cvs.getContext('2d');
+  const gr = cx.createLinearGradient(0, 128, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,0.92)');
+  gr.addColorStop(0.22, 'rgba(255,255,255,0.46)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = gr; cx.fillRect(0, 0, 8, 128);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const defs = [
+    { x: 0, z: -16, y: 22.4, h: 38, color: 0xffd98a, r0: 0.55, r1: 2.8, base: 0.28, tilt: 0.06, ph: 0.0 },
+    { x: -13.4, z: -9.2, y: 16.2, h: 30, color: 0xff9ab5, r0: 0.45, r1: 2.3, base: 0.24, tilt: -0.07, ph: 1.3 },
+    { x: -36.0, z: -11.0, y: 0.8, h: 36, color: 0x9fe8ff, r0: 0.7, r1: 2.9, base: 0.24, tilt: 0.10, ph: 2.1 },
+    { x: 28.0, z: 6.0, y: 0.5, h: 26, color: 0xb8ffcf, r0: 0.55, r1: 2.4, base: 0.16, tilt: -0.04, ph: 3.4 },
+    { x: 15.5, z: -8.5, y: 0.8, h: 25, color: 0xc3b0ff, r0: 0.45, r1: 2.0, base: 0.18, tilt: 0.05, ph: 4.2 }
+  ];
+  const beacons = [];
+  for(const d of defs){
+    const geo = new THREE.CylinderGeometry(d.r1, d.r0, d.h, 20, 1, true);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: d.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(d.x, d.y + d.h / 2, d.z);
+    m.rotation.z = d.tilt;
+    m.renderOrder = 1;
+    scene.add(m);
+    beacons.push({ mesh: m, mat: mat, base: d.base, tilt: d.tilt, ph: d.ph });
+  }
+  structures.beacons = beacons;
+}
+
 /* ----- V2 总装 ----- */
 function buildV2World(){
   applyV2GroundTextures();
@@ -835,4 +867,5 @@ function buildV2World(){
   buildTheater();
   buildSweetCart();
   buildGhostInterior();
+  buildStarBeacons();
 }

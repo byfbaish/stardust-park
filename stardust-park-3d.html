@@ -15,6 +15,8 @@
     · 鬼屋重做：外观为多塔尖的鬼屋庄园（石像鬼、蝙蝠、枯树、墓碑、破窗、墓地雾），
       进入后是真正可玩的第一人称走廊关卡：5 间房 × 5 波幽灵，点击/触摸驱散，被近身会被吓到；
     · 视角：桌面鼠标左键拖动旋转、滚轮缩放；手机单指拖动旋转、双指捏合缩放 / 双指拖动旋转；
+    · v2.2 体验：左上角可点地标聚焦的园区导览小地图、游园指南、广场 7 面分区旗幡、
+      黄昏/入夜地标光柱、点击空地星屑涟漪、轻量 WebAudio 环境音乐盒、像素比 1.5 封顶 + 自适应降分辨率；
     · 步速提高，新增设施全部接入自动游园与游客（visitor）接口。
   【Muse 形象 · 可插拔】（沿用 v1）
     默认 Jolly（官方默认形象 3D 复刻）；?avatar=img&img=... / StardustPark.setAvatar / registerAvatar；
@@ -187,8 +189,40 @@
 
   #glFail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;z-index:9;background:#070a1e;color:#f6ecd9;font-size:15px;line-height:1.9}
 
+  /* ===== 园区导览小地图 ===== */
+  #minimap{
+    position:absolute;left:12px;top:12px;z-index:4;width:208px;padding:8px 8px 7px;border-radius:14px;
+    border:1px solid rgba(255,217,138,.35);background:rgba(8,11,32,.72);backdrop-filter:blur(8px);
+    box-shadow:0 10px 28px rgba(0,0,0,.4);user-select:none;-webkit-user-select:none;transition:width .2s ease;
+  }
+  .mm-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;letter-spacing:1px;color:var(--gold);padding:0 2px 4px}
+  #mmToggle{border:0;background:rgba(255,255,255,.08);color:var(--muted);width:20px;height:20px;border-radius:50%;cursor:pointer;font-size:11px;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  #mmToggle:hover{color:var(--gold);background:rgba(255,217,138,.18)}
+  #mmBody{display:block}
+  #mmSvg{display:block;width:100%;height:auto;border-radius:9px;background:rgba(7,12,30,.5)}
+  .mm-hint{font-size:10.5px;color:var(--muted);text-align:center;margin-top:4px;letter-spacing:.3px;white-space:nowrap}
+  #minimap.collapsed{width:auto}
+  #minimap.collapsed #mmBody{display:none}
+  #minimap.collapsed .mm-head{padding-bottom:0}
+  #mmSvg .mm-pin{cursor:pointer}
+  #mmSvg .mm-pin circle{fill:rgba(8,11,32,.88);stroke:rgba(255,217,138,.6);stroke-width:1;transition:.15s}
+  #mmSvg .mm-pin:hover circle{fill:rgba(255,217,138,.28);stroke:#ffe1a3;stroke-width:1.5}
+  #mmSvg .mm-pin text{font-size:9px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  #mmSvg .mm-dot{stroke:#070a1c;stroke-width:1;pointer-events:none}
+
+  /* ===== 游园指南 ===== */
+  #guideMask{position:absolute;inset:0;z-index:7;display:none;align-items:center;justify-content:center;background:rgba(3,5,18,.55);backdrop-filter:blur(3px);padding:18px}
+  #guideMask.open{display:flex}
+  #guideCard{width:min(440px,94%);max-height:86%;overflow:auto;background:rgba(12,14,40,.96);border:1px solid rgba(255,217,138,.32);border-radius:18px;padding:18px 20px 16px;box-shadow:0 22px 60px rgba(0,0,0,.55);font-size:13.5px;line-height:1.8}
+  #guideCard h3{margin:0 0 8px;font-family:var(--serif);font-size:19px;color:var(--gold);letter-spacing:1.5px}
+  #guideCard ul{margin:6px 0 12px;padding-left:18px}
+  #guideCard li{margin:3px 0}
+  #guideCard .k{color:var(--gold);font-weight:600}
+  #guideClose{margin-top:4px;width:100%}
+
   /* ===== 窄屏 ===== */
   @media (max-width: 920px){
+    #minimap{width:178px}
     .brand .sub{display:none}
     aside{
       position:absolute;right:0;top:0;bottom:0;z-index:8;width:min(88vw,350px);
@@ -204,6 +238,9 @@
     .brand .logo{font-size:19px}
     .chip{padding:4px 9px;font-size:11.5px}
     .btn{padding:9px 15px;font-size:13px}
+    #minimap{left:8px;top:8px;width:146px;padding:6px 6px 5px}
+    #minimap.collapsed{width:auto}
+    .mm-hint{display:none}
   }
 </style>
 </head>
@@ -228,6 +265,7 @@
         <button class="time-btn" data-min="1325">花车</button>
         <button class="time-btn" data-min="1380">闭园</button>
       </div>
+      <button class="icon-btn" id="btnGuide" title="游园指南" aria-label="游园指南">?</button>
       <button class="icon-btn" id="btnSound" title="声音开关" aria-label="声音开关">♪</button>
     </div>
   </header>
@@ -239,6 +277,25 @@
       <div class="stage-vignette"></div>
       <div id="bubbleBox"><div class="bb-name"></div><div class="bb-text"></div></div>
       <div id="tip3d"></div>
+      <div id="minimap" aria-label="园区导览">
+        <div class="mm-head"><span>✦ 园区导览</span><button id="mmToggle" title="收起/展开地图" aria-label="收起或展开地图">−</button></div>
+        <div id="mmBody">
+          <svg id="mmSvg" viewBox="0 0 220 190" role="img" aria-label="星屑游乐园地图"></svg>
+          <div class="mm-hint">点地标看过去 · 星点=当前位置</div>
+        </div>
+      </div>
+      <div id="guideMask">
+        <div id="guideCard">
+          <h3>✦ 游园指南</h3>
+          <ul>
+            <li><span class="k">看</span>：按住拖动旋转视角；滚轮缩放；手机单指转、双指捏合缩放 / 拖动。</li>
+            <li><span class="k">玩</span>：点设施或地标的光环互动；点地面会撒起一圈星屑；左上角地图点地标可把镜头移过去。</li>
+            <li><span class="k">逛</span>：7 条大道与 7 面分区旗幡围绕中央「星冠缪斯」许愿池；白天看云，黄昏点灯，入夜地标光柱升起。</li>
+            <li><span class="k">偶遇</span>：22:00 花车巡游；鬼屋可走进去玩；旋转木马、过山车、小列车都能坐。</li>
+          </ul>
+          <button class="btn btn-primary" id="guideClose">知道了，开始游园</button>
+        </div>
+      </div>
       <div id="interactBar"></div>
       <div id="toast"></div>
       <div id="glFail">当前环境没有可用的 WebGL，3D 游乐园暂时打不开。<br>请换一个支持 WebGL 的浏览器或开启硬件加速。</div>
@@ -449,10 +506,11 @@ function isOpen(){ return !state.day.closed && state.clock >= 9*60 && state.cloc
 ============================================================ */
 const canvas = $('#gl');
 const stageEl = $('#stage');
+let renderPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 let renderer = null;
 try{
   renderer = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(renderPixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
 }catch(e){
@@ -471,7 +529,8 @@ let CW = 800, CH = 600;
 function resize(){
   const r = stageEl.getBoundingClientRect();
   CW = Math.max(300, r.width); CH = Math.max(300, r.height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(renderPixelRatio);
   renderer.setSize(CW, CH, false);
   camera.aspect = CW / CH;
   camera.updateProjectionMatrix();
@@ -1743,6 +1802,30 @@ function buildPool(){
   };
 }
 
+/* ----- 分区旗幡贴图（竖向文字，挂在广场灯柱上） ----- */
+function makeBannerTex(text, c1, c2){
+  const cvs = document.createElement('canvas'); cvs.width = 128; cvs.height = 384;
+  const x = cvs.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 384);
+  g.addColorStop(0, c2); g.addColorStop(0.55, c1); g.addColorStop(1, '#160f38');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 384);
+  x.strokeStyle = 'rgba(255,225,170,.85)'; x.lineWidth = 4; x.strokeRect(5, 5, 118, 374);
+  x.strokeStyle = 'rgba(255,225,170,.35)'; x.lineWidth = 1.5; x.strokeRect(12, 12, 104, 360);
+  x.fillStyle = 'rgba(8,10,30,.85)'; x.beginPath(); x.moveTo(0, 384); x.lineTo(64, 350); x.lineTo(128, 384); x.closePath(); x.fill();
+  x.fillStyle = 'rgba(255,225,170,.95)'; x.font = '700 30px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('✦', 64, 42);
+  x.font = '700 38px "KaiTi","STKaiti","Kaiti SC","Songti SC",serif';
+  const chars = Array.from(text);
+  const step = Math.min(46, 280 / Math.max(1, chars.length));
+  const y0 = 70 + (280 - step * chars.length) / 2;
+  x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 6; x.shadowOffsetY = 2;
+  x.fillStyle = '#fff4dc';
+  chars.forEach(function(ch, i){ x.fillText(ch, 64, y0 + i * step + step / 2); });
+  const tex = new THREE.CanvasTexture(cvs);
+  if(THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /* ----- 入口拱门 + 灯柱 + 花串灯 ----- */
 function buildArchAndLamps(){
   // 入口拱门：正南轴线（广场 ↔ 南门大道中段）
@@ -1768,12 +1851,31 @@ function buildArchAndLamps(){
   // 灯柱：沿中央广场环路外缘 7 根（半径 11.9，避开各放射大道路口）
   const poleMat = stdMat(0x2c2a5c, { metalness: 0.3, roughness: 0.5 });
   const poles = [[9.12, 9.65], [5.03, 12.78], [-5.03, 12.78], [-9.12, 9.65], [-11.72, -0.07], [-8.70, -6.11], [8.84, -5.96]];
+  const bannerDefs = [
+    ['许愿湖畔', '#0f6e8c', '#4fd6e8'],
+    ['星屑大道', '#8c3f6a', '#ff9ab5'],
+    ['木马花园', '#7a3a86', '#ffb3d9'],
+    ['云端市集', '#8a4b2a', '#ffcf85'],
+    ['星环大道', '#3f3a8c', '#b7b0ff'],
+    ['星轮剧场', '#6a2f8f', '#e0a9ff'],
+    ['迷雾庄园', '#2f2f6a', '#a8b8ff']
+  ];
+  const bannerArmMat = stdMat(0x3b2a5c, { metalness: 0.3, roughness: 0.5 });
   const poleGlows = [];
-  for(const p of poles){
+  for(let pi = 0; pi < poles.length; pi++){
+    const p = poles[pi];
     const grp = new THREE.Group(); grp.position.set(p[0], 0, p[1]);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 8), poleMat); pole.position.y = 2.3; grp.add(pole);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), emiMat(0xffd98a, 2.0)); lamp.position.y = 4.72; grp.add(lamp);
     const glow = makeGlowSprite(0xffd98a, 2.4, 0.65); glow.position.y = 4.72; grp.add(glow);
+    // 分区旗幡：朝广场外侧展开，双面可见
+    const bd = bannerDefs[pi % bannerDefs.length];
+    const dirx = p[0] / 11.9, dirz = p[1] / 11.9, byaw = Math.atan2(dirx, dirz);
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 1.72), new THREE.MeshBasicMaterial({ map: makeBannerTex(bd[0], bd[1], bd[2]), side: THREE.DoubleSide }));
+    cloth.position.set(dirx * 0.46, 2.92, dirz * 0.46); cloth.rotation.y = byaw; grp.add(cloth);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.54), bannerArmMat);
+    arm.position.set(dirx * 0.27, 3.82, dirz * 0.27); arm.rotation.y = byaw; grp.add(arm);
+    const arm2 = arm.clone(); arm2.position.y = 2.04; arm2.scale.set(0.75, 0.75, 1); grp.add(arm2);
     scene.add(grp); poleGlows.push(glow);
   }
   structures.poleGlows = poleGlows;
@@ -2911,6 +3013,38 @@ function buildGhostInterior(){
   G.traverse(function(o){ if(o.userData && o.userData.eye) structures.ghostInterior.armorEyes.push(o.userData.eye); });
 }
 
+/* ----- 地标夜间光柱（weenie 视觉磁铁：钟楼 / 摩天轮 / 过山车 / 湖 / 鬼屋） ----- */
+function buildStarBeacons(){
+  const cvs = document.createElement('canvas'); cvs.width = 8; cvs.height = 128;
+  const cx = cvs.getContext('2d');
+  const gr = cx.createLinearGradient(0, 128, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,0.92)');
+  gr.addColorStop(0.22, 'rgba(255,255,255,0.46)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = gr; cx.fillRect(0, 0, 8, 128);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const defs = [
+    { x: 0, z: -16, y: 22.4, h: 38, color: 0xffd98a, r0: 0.55, r1: 2.8, base: 0.28, tilt: 0.06, ph: 0.0 },
+    { x: -13.4, z: -9.2, y: 16.2, h: 30, color: 0xff9ab5, r0: 0.45, r1: 2.3, base: 0.24, tilt: -0.07, ph: 1.3 },
+    { x: -36.0, z: -11.0, y: 0.8, h: 36, color: 0x9fe8ff, r0: 0.7, r1: 2.9, base: 0.24, tilt: 0.10, ph: 2.1 },
+    { x: 28.0, z: 6.0, y: 0.5, h: 26, color: 0xb8ffcf, r0: 0.55, r1: 2.4, base: 0.16, tilt: -0.04, ph: 3.4 },
+    { x: 15.5, z: -8.5, y: 0.8, h: 25, color: 0xc3b0ff, r0: 0.45, r1: 2.0, base: 0.18, tilt: 0.05, ph: 4.2 }
+  ];
+  const beacons = [];
+  for(const d of defs){
+    const geo = new THREE.CylinderGeometry(d.r1, d.r0, d.h, 20, 1, true);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: d.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(d.x, d.y + d.h / 2, d.z);
+    m.rotation.z = d.tilt;
+    m.renderOrder = 1;
+    scene.add(m);
+    beacons.push({ mesh: m, mat: mat, base: d.base, tilt: d.tilt, ph: d.ph });
+  }
+  structures.beacons = beacons;
+}
+
 /* ----- V2 总装 ----- */
 function buildV2World(){
   applyV2GroundTextures();
@@ -2923,6 +3057,7 @@ function buildV2World(){
   buildTheater();
   buildSweetCart();
   buildGhostInterior();
+  buildStarBeacons();
 }
 
 /* ============================================================
@@ -3196,19 +3331,57 @@ function updateAmbient(t, dt){
 /* ============================================================
    11. 音效
 ============================================================ */
-let actx = null;
-function beep(freq, dur, type, gain){
-  if(!state.soundOn) return;
+let actx = null, ambientGain = null;
+function ensureAudio(){
+  if(actx){
+    if(actx.state === 'suspended'){ try{ actx.resume(); }catch(e){} }
+    return actx;
+  }
   try{
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if(actx.state === 'suspended') actx.resume();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type || 'sine'; o.frequency.value = freq;
-    g.gain.setValueAtTime(gain || 0.04, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + (dur || 0.15));
-    o.connect(g); g.connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + (dur || 0.15) + 0.02);
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    ambientGain = actx.createGain();
+    ambientGain.gain.value = state.soundOn ? 0.55 : 0;
+    ambientGain.connect(actx.destination);
+  }catch(e){ actx = null; }
+  return actx;
+}
+function beep(freq, dur, type, gain, when, bus){
+  if(!state.soundOn) return;
+  const ac = ensureAudio(); if(!ac) return;
+  try{
+    const t0 = (when || 0) + ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(gain || 0.04, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + (dur || 0.15));
+    o.connect(g); g.connect(bus || ac.destination);
+    o.start(t0); o.stop(t0 + (dur || 0.15) + 0.03);
   }catch(e){}
+}
+/* 轻量环境音乐盒：首次点击/按键后才会出声；白天稀疏、黄昏入夜更密，带一点低音铺底 */
+const MUSIC_BOX = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+function ambientNote(){
+  if(!actx || !ambientGain || !state.soundOn || document.hidden || actx.state !== 'running') return;
+  const night = (typeof envCur !== 'undefined' && envCur) ? clamp(envCur.stars, 0, 1) : 0.5;
+  const now = actx.currentTime;
+  const play = function(freq, delay, dur, vol, type){
+    try{
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'triangle'; o.frequency.setValueAtTime(freq, now + delay);
+      g.gain.setValueAtTime(0.0001, now + delay);
+      g.gain.exponentialRampToValueAtTime(vol, now + delay + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      o.connect(g); g.connect(ambientGain);
+      o.start(now + delay); o.stop(now + delay + dur + 0.05);
+    }catch(e){}
+  };
+  const idx = Math.floor(Math.random() * MUSIC_BOX.length);
+  play(MUSIC_BOX[idx], 0, 1.9 + night * 0.5, 0.020 + Math.random() * 0.010, 'triangle');
+  if(Math.random() < 0.42){
+    const idx2 = (idx + (Math.random() < 0.5 ? 1 : 2)) % MUSIC_BOX.length;
+    play(MUSIC_BOX[idx2], 0.22 + Math.random() * 0.12, 1.5, 0.011 + Math.random() * 0.006, 'sine');
+  }
+  if(Math.random() < 0.15) play(idx % 2 ? 130.81 : 98.0, 0, 4.0, 0.026, 'sine');
 }
 function chime(){
   const notes = [523.25, 587.33, 659.25, 783.99, 880];
@@ -3784,6 +3957,82 @@ function visitorSay(text, opts){
 }
 
 /* ============================================================
+   15.5 园区导览小地图（SVG，可点地标聚焦；实时显示两位角色位置）
+============================================================ */
+const MM_W = 220, MM_H = 190, MM_PAD = 8;
+const MM_SX = (MM_W - MM_PAD * 2) / 112, MM_SZ = (MM_H - MM_PAD * 2) / 96;
+const mmX = function(x){ return +(MM_PAD + (x + 56) * MM_SX).toFixed(1); };
+const mmY = function(z){ return +(MM_PAD + (z + 48) * MM_SZ).toFixed(1); };
+const MM_PINS = [
+  { sid: 'wish', x: 0, z: 2, icon: '⛲', name: '许愿池·星冠缪斯', rad: 33 },
+  { sid: 'ticket', x: -7.2, z: 17.9, icon: '🎟', name: '售票亭', rad: 28 },
+  { sid: 'ferris', x: -13.4, z: -9.2, icon: '🎡', name: '摩天轮', rad: 40 },
+  { sid: 'carousel', x: -18, z: 13, icon: '🎠', name: '旋转木马', rad: 36 },
+  { sid: 'popcorn', x: 14.6, z: 6.2, icon: '🍿', name: '爆米花摊', rad: 28 },
+  { sid: 'ghost', x: 15.5, z: -8.5, icon: '👻', name: '迷雾庄园', rad: 40 },
+  { sid: 'coaster', x: -33, z: -11, icon: '🎢', name: '星环过山车', rad: 44 },
+  { sid: 'theater', x: -15, z: -20, icon: '🎭', name: '星光剧场', rad: 40 },
+  { sid: 'lake', x: 28, z: 6, icon: '🦢', name: '许愿湖', rad: 40 },
+  { sid: 'train', x: -30.5, z: 17.3, icon: '🚝', name: '星环列车站', rad: 42 },
+  { sid: 'sweet', x: -16.4, z: 4.8, icon: '🍭', name: '云朵甜品车', rad: 30 }
+];
+function buildMinimap(){
+  const svg = $('#mmSvg'); if(!svg) return;
+  let s = '';
+  const cx = mmX(0), cz2 = mmY(-2);
+  s += '<ellipse cx="' + cx + '" cy="' + cz2 + '" rx="' + (56 * MM_SX).toFixed(1) + '" ry="' + (46 * MM_SZ).toFixed(1) + '" fill="rgba(14,30,40,.78)" stroke="rgba(255,217,138,.34)" stroke-width="1.2"/>';
+  s += '<ellipse cx="' + mmX(28) + '" cy="' + mmY(6) + '" rx="' + (8.7 * MM_SX).toFixed(1) + '" ry="' + (8.2 * MM_SZ).toFixed(1) + '" fill="rgba(47,143,208,.78)" stroke="rgba(159,232,255,.55)" stroke-width="1"/>';
+  s += '<ellipse cx="' + mmX(0) + '" cy="' + mmY(30.2) + '" rx="' + (26 * MM_SX).toFixed(1) + '" ry="' + (6 * MM_SZ).toFixed(1) + '" fill="none" stroke="rgba(255,154,181,.35)" stroke-width="1" stroke-dasharray="3 3"/>';
+  // 中央广场 + 环路 + 9 条放射/外环大道（与 3D 路网同构的示意）
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (11.5 * MM_SX).toFixed(1) + '" fill="rgba(168,150,206,.22)" stroke="rgba(255,217,138,.22)" stroke-width="1"/>';
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (6 * MM_SX).toFixed(1) + '" fill="none" stroke="rgba(214,202,236,.5)" stroke-width="2.2"/>';
+  const spokes = [
+    [[0, 8], [0, 21.4]],
+    [[0, -4.2], [0, -14]],
+    [[6, 2], [15.2, 1.8], [18.3, 7.8]],
+    [[-6, 2], [-16.4, 2.4]],
+    [[-4.2, 6.2], [-11.8, 9.1]],
+    [[-5.2, -1.0], [-13.4, -5.6], [-26.4, -4.2]],
+    [[-3.4, -3.0], [-9.8, -12.3]],
+    [[0, 21.4], [-8.5, 21.8], [-17.2, 21.4], [-24.8, 20.2], [-24.8, 11]]
+  ];
+  for(const pts of spokes){
+    s += '<polyline points="' + pts.map(function(p){ return mmX(p[0]) + ',' + mmY(p[1]); }).join(' ') + '" fill="none" stroke="rgba(214,202,236,.48)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  // 中央许愿池
+  s += '<circle cx="' + mmX(0) + '" cy="' + mmY(2) + '" r="' + (4.2 * MM_SX).toFixed(1) + '" fill="rgba(47,143,208,.85)" stroke="rgba(255,217,138,.85)" stroke-width="1"/>';
+  s += '<text x="' + mmX(0) + '" y="' + mmY(2) + '" font-size="8" text-anchor="middle" dominant-baseline="central" fill="#ffe6a0" style="pointer-events:none">✦</text>';
+  for(const p of MM_PINS){
+    const px = mmX(p.x), py = mmY(p.z);
+    s += '<g class="mm-pin" data-sid="' + p.sid + '"><title>' + escapeHtml(p.name) + '</title><circle cx="' + px + '" cy="' + py + '" r="7"/><text x="' + px + '" y="' + py + '">' + p.icon + '</text></g>';
+  }
+  s += '<circle id="mmDotVisitor" class="mm-dot" r="2.7" fill="#ffb347" cx="' + mmX(0.8) + '" cy="' + mmY(15.6) + '"/>';
+  s += '<circle id="mmDotMuse" class="mm-dot" r="3" fill="#fff1c5" cx="' + mmX(-0.8) + '" cy="' + mmY(15.6) + '"/>';
+  svg.innerHTML = s;
+  svg.addEventListener('click', function(ev){
+    const g = ev.target && ev.target.closest ? ev.target.closest('.mm-pin') : null;
+    if(g) mmFocus(g.getAttribute('data-sid'));
+  });
+  updateMinimapDots();
+}
+function mmFocus(sid){
+  if(typeof ghostRide !== 'undefined' && ghostRide.active) return;
+  const p = MM_PINS.find(function(q){ return q.sid === sid; });
+  if(!p) return;
+  cam.tx = p.x; cam.tz = p.z; cam.ty = (sid === 'wish') ? 4.6 : 3.6; cam.rad = p.rad;
+  hideTip();
+  toast('镜头已转向「' + p.name + '」', 1600);
+  beep(740, 0.12, 'sine', 0.03);
+  beep(1110, 0.18, 'sine', 0.018, 0.06);
+}
+function updateMinimapDots(){
+  const m = document.getElementById('mmDotMuse'), v = document.getElementById('mmDotVisitor');
+  if(!m || !v) return;
+  if(museActor){ m.setAttribute('cx', mmX(museActor.pos.x)); m.setAttribute('cy', mmY(museActor.pos.z)); }
+  if(visitorActor){ v.setAttribute('cx', mmX(visitorActor.pos.x)); v.setAttribute('cy', mmY(visitorActor.pos.z)); }
+}
+
+/* ============================================================
    16. 指针交互（多指手势：单指/左键拖动旋转 · 滚轮/双指捏合缩放 · 双指拖动旋转 · 点选设施 · 拖动摩天轮）
 ============================================================ */
 const raycaster = new THREE.Raycaster();
@@ -3792,8 +4041,55 @@ const tip = $('#tip3d');
 let hoverSid = null;
 const ptrs = new Map();          // pointerId -> { x, y, lx, ly }
 let gestureMode = 'none';        // none | orbitOrClick | ferris | pinch
-let gestureMoved = 0, gestureDownAt = 0, gestureSid = null;
+let gestureMoved = 0, gestureDownAt = 0, gestureSid = null, gestureDownEv = null;
 let pinchDist = 0, pinchRad = 0;
+
+/* 点击地面的星屑反馈（涟漪星环 + 粒子 + 轻音） */
+const tapRings = [];
+for(let i = 0; i < 4; i++){
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.35, 0.52, 36),
+    new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; ring.visible = false;
+  scene.add(ring);
+  tapRings.push({ mesh: ring, active: false, t: 0, life: 0.65 });
+}
+let tapRingCursor = 0;
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _tapVec = new THREE.Vector3();
+function groundSparkle(ev){
+  if(!ev || ghostRide.active) return;
+  try{
+    setNdcFromEvent(ev); raycaster.setFromCamera(ndc, camera);
+    if(!raycaster.ray.intersectPlane(groundPlane, _tapVec)) return;
+    if(Math.abs(_tapVec.x) > 70 || Math.abs(_tapVec.z) > 55) return;
+    const r = tapRings[tapRingCursor]; tapRingCursor = (tapRingCursor + 1) % tapRings.length;
+    r.mesh.position.set(_tapVec.x, 0.08, _tapVec.z); r.mesh.visible = true; r.active = true; r.t = 0;
+    r.mesh.scale.setScalar(0.35); r.mesh.material.opacity = 0.9;
+    r.mesh.material.color.set(pick(BULB_COLORS));
+    for(let i = 0; i < 12; i++){
+      const a = i / 12 * Math.PI * 2 + rnd(-0.18, 0.18), sp = rnd(0.45, 1.25);
+      sparkFx.spawn(_tapVec.x + Math.cos(a) * 0.18, 0.14, _tapVec.z + Math.sin(a) * 0.18,
+        Math.cos(a) * sp, rnd(1.1, 2.5), Math.sin(a) * sp, pick(BULB_COLORS), rnd(0.55, 0.95), 2.4);
+    }
+    sparkFx.spawn(_tapVec.x, 0.35, _tapVec.z, 0, 2.8, 0, '#fff4d6', 0.9, 3.0);
+    const base = 660 + Math.floor(Math.random() * 3) * 110;
+    beep(base, 0.12, 'sine', 0.022);
+    beep(base * 1.5, 0.2, 'sine', 0.014, 0.06);
+  }catch(e){}
+}
+function updateTapRings(dt){
+  for(const r of tapRings){
+    if(!r.active) continue;
+    r.t += dt;
+    const k = r.t / r.life;
+    if(k >= 1){ r.active = false; r.mesh.visible = false; continue; }
+    const s = 0.35 + k * 4.8;
+    r.mesh.scale.setScalar(s);
+    r.mesh.material.opacity = (1 - k) * 0.85;
+  }
+}
 
 function setNdcFromEvent(ev){
   const r = canvas.getBoundingClientRect();
@@ -3819,6 +4115,7 @@ canvas.addEventListener('pointerdown', function(ev){
   if(ghostRide.active){ try{ ghostRidePointer(ev, 'down'); }catch(e){} ev.preventDefault(); return; }
   if(ptrs.size === 0){
     gestureMoved = 0; gestureDownAt = performance.now(); gestureSid = null;
+    gestureDownEv = { clientX: ev.clientX, clientY: ev.clientY };
     try{ gestureSid = pickStation(ev); }catch(e){}
     gestureMode = (gestureSid === 'ferris') ? 'ferris' : 'orbitOrClick';
   }
@@ -3895,7 +4192,10 @@ function endPointer(ev){
   ptrs.delete(ev.pointerId);
   if(ptrs.size === 0){
     const dur = performance.now() - gestureDownAt;
-    if(gestureMode !== 'pinch' && gestureMoved <= 6 && dur < 650) handleClick(gestureSid);
+    if(gestureMode !== 'pinch' && gestureMoved <= 6 && dur < 650){
+      if(gestureSid) handleClick(gestureSid);
+      else groundSparkle(gestureDownEv);
+    }
     canvas.style.cursor = 'grab';
     gestureMode = 'none';
   } else if(ptrs.size === 1){
@@ -3923,7 +4223,17 @@ function handleClick(sid){
 /* ============================================================
    17. 更新循环与渲染
 ============================================================ */
-let lastTs = 0, lastClockMin = -1, trailAcc = 0, ambientT = 0;
+let lastTs = 0, lastClockMin = -1, trailAcc = 0, ambientT = 0, mmDotAcc = 0;
+let perfAcc = 0, perfFrames = 0, perfCooldown = 0, softGL = null;
+function isSoftwareGL(){
+  try{
+    if(!renderer) return false;
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rn = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return /swiftshader|llvmpipe|software/i.test(String(rn));
+  }catch(e){ return false; }
+}
 
 function update(dt, t){
   // 园内时钟：现实 2 秒 = 园内 1 分钟
@@ -4029,6 +4339,20 @@ function update(dt, t){
 
   trailFx.update(dt);
   sparkFx.update(dt);
+  updateTapRings(dt);
+
+  // 轻量环境音乐盒（首次交互后启用；关闭声音即静音）
+  ambientT -= dt;
+  if(ambientT <= 0){
+    const night = envCur ? clamp(envCur.stars, 0, 1) : 0.4;
+    ambientT = night > 0.45 ? rnd(0.85, 1.85) : rnd(1.6, 3.2);
+    if(actx && state.soundOn && !document.hidden) ambientNote();
+  }
+  if(ambientGain) ambientGain.gain.value = state.soundOn ? 0.55 : 0;
+
+  // 导览地图上的角色位置（低频刷新）
+  mmDotAcc += dt;
+  if(mmDotAcc > 0.12){ mmDotAcc = 0; updateMinimapDots(); }
 
   if(weather.id === 'rain' && rainPts && rainPts.visible){
     const arr = rainPts.geometry.attributes.position.array;
@@ -4053,9 +4377,30 @@ function update(dt, t){
 
 function frame(ts){
   if(!lastTs) lastTs = ts;
-  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+  const rawDt = (ts - lastTs) / 1000;
+  const dt = Math.min(0.05, rawDt || 0.016);
   lastTs = ts;
   const t = ts / 1000;
+  // 自适应分辨率：真实 GPU 上连续低帧时逐级降像素比；软件渲染（无头测试）不动
+  if(softGL === null) softGL = isSoftwareGL();
+  if(!softGL && typeof renderPixelRatio === 'number' && renderer){
+    if(rawDt > 0 && rawDt < 0.5){ perfAcc += rawDt; perfFrames++; }
+    perfCooldown -= rawDt || 0;
+    if(perfFrames >= 45){
+      const avg = perfAcc / perfFrames;
+      perfAcc = 0; perfFrames = 0;
+      if(perfCooldown <= 0){
+        const basePR = Math.min(window.devicePixelRatio || 1, 1.5);
+        if(avg > 1 / 25 && renderPixelRatio > 0.76){
+          renderPixelRatio = Math.max(0.75, +(renderPixelRatio - 0.25).toFixed(2));
+          renderer.setPixelRatio(renderPixelRatio); perfCooldown = 4;
+        } else if(avg < 1 / 52 && renderPixelRatio < basePR - 0.01){
+          renderPixelRatio = Math.min(basePR, +(renderPixelRatio + 0.25).toFixed(2));
+          renderer.setPixelRatio(renderPixelRatio); perfCooldown = 6;
+        }
+      }
+    }
+  }
   update(dt, t);
   updateV2(dt, t);
   if(ghostRide.active) updateGhostCamera(dt, t); else updateCamera();
@@ -4088,9 +4433,26 @@ $('#btnDownload').addEventListener('click', function(){
 });
 $('#btnNewDay').addEventListener('click', newDay);
 $('#chipWeather').addEventListener('click', cycleWeather);
+$('#btnGuide').addEventListener('click', function(){ $('#guideMask').classList.add('open'); });
+$('#guideClose').addEventListener('click', function(){ $('#guideMask').classList.remove('open'); });
+$('#guideMask').addEventListener('click', function(ev){ if(ev.target === this) this.classList.remove('open'); });
+$('#mmToggle').addEventListener('click', function(){
+  const el = $('#minimap');
+  const col = el.classList.toggle('collapsed');
+  this.textContent = col ? '+' : '−';
+});
+window.addEventListener('pointerdown', function(){
+  ensureAudio();
+  if(typeof ambientT === 'number' && ambientT > 0.9) ambientT = 0.35;
+}, { passive: true, capture: true });
+window.addEventListener('keydown', function(){ ensureAudio(); }, { passive: true });
 $('#btnSound').addEventListener('click', function(){
   state.soundOn = !state.soundOn; save(); updateChips();
-  if(state.soundOn) beep(660, 0.15, 'sine', 0.04);
+  if(state.soundOn){
+    ensureAudio();
+    if(ambientGain) ambientGain.gain.value = 0.55;
+    beep(660, 0.15, 'sine', 0.04);
+  } else if(ambientGain){ ambientGain.gain.value = 0; }
   toast(state.soundOn ? '声音：开' : '声音：关');
 });
 $$('.time-btn').forEach(function(b){ b.addEventListener('click', function(){ setClock(Number(b.dataset.min)); }); });
@@ -4594,6 +4956,16 @@ function placeOnCurve(curve, u, obj, offset){
 }
 function updateV2(dt, t){
   const S = structures;
+  // 地标光柱：黄昏渐显、入夜最亮；鬼屋关卡里退暗，不抢手电的光
+  if(S.beacons){
+    const nf = ((typeof envCur !== 'undefined' && envCur) ? clamp(envCur.stars, 0, 1) : 0) * ((typeof ghostMode !== 'undefined' && ghostMode) ? 0.18 : 1);
+    for(const b of S.beacons){
+      b.mat.opacity = b.base * nf;
+      b.mesh.visible = nf > 0.015;
+      b.mesh.rotation.z = b.tilt + Math.sin(t * 0.33 + b.ph) * 0.045;
+      b.mesh.rotation.x = Math.cos(t * 0.27 + b.ph) * 0.035;
+    }
+  }
   // 钟楼指针
   if(S.clockTower){
     const hm = state.clock / 60;
@@ -4743,6 +5115,7 @@ actors.muse = museActor; actors.visitor = visitorActor; currentActor = museActor
 
 syncWeatherScene();
 updateChips();
+try{ buildMinimap(); }catch(err){ console.warn('导览地图初始化失败：', err); }
 try{ applyAvatar(resolveInitialAvatarCfg('muse'), 'muse'); }
 catch(err){ console.warn('Muse 形象初始化失败，回退为 jolly：', err); try{ applyAvatar('jolly', 'muse'); }catch(e2){} }
 try{ applyAvatar(resolveInitialAvatarCfg('visitor'), 'visitor'); }
