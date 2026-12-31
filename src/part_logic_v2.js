@@ -515,7 +515,8 @@ function updateV2(dt, t){
   // 过山车
   if(S.coaster){
     const co = S.coaster;
-    const target = co.riding ? co.rideSpeed : co.base;
+    const target = (co.riding ? co.rideSpeed : co.base) * ((co.boost || 0) > 0 ? 1.7 : 1);
+    if(co.boost > 0) co.boost -= dt;
     co.speed += (target - co.speed) * Math.min(1, dt * 1.6);
     const prevU = co.u;
     co.u = (co.u + co.speed * dt) % 1;
@@ -561,29 +562,32 @@ function updateV2(dt, t){
       ln.grp.rotation.y = -ln.ang + Math.PI / 2;
     }
   }
-  // 星光剧场
+  // 星光剧场（正式演出 / 住客彩排预览）
   if(S.theater){
     const th = S.theater;
-    let targetOpen = th.show ? 1 : 0;
+    const previewOn = !th.show && (th.preview || 0) > 0;
+    let targetOpen = th.show ? 1 : (previewOn ? 0.42 : 0);
     th.curOpen += (targetOpen - th.curOpen) * Math.min(1, dt * 3.2);
     const s = Math.max(0.12, 1 - th.curOpen * 0.86);
     th.curL.scale.x = s; th.curL.position.x = -th.curEdge + th.curHalf * s;
     th.curR.scale.x = s; th.curR.position.x = th.curEdge - th.curHalf * s;
-    if(th.show){
-      th.showT += dt;
+    if(th.show || previewOn){
+      if(previewOn) th.preview -= dt;
+      if(th.show) th.showT += dt;
       const p = th.showT;
+      const beamK = th.show ? 0.26 : 0.2;
       th.beams.forEach(function(b, i){
-        b.material.opacity = 0.26 * th.curOpen * (0.65 + 0.35 * Math.sin(t * 5 + i * 1.3));
+        b.material.opacity = beamK * th.curOpen * (0.65 + 0.35 * Math.sin(t * (th.show ? 5 : 3.2) + i * 1.3));
         b.rotation.z = Math.sin(t * 1.1 + i * 1.7) * 0.22;
-        b.material.color.setHSL((t * 0.08 + i * 0.25) % 1, 0.85, 0.68);
+        b.material.color.setHSL((t * (th.show ? 0.08 : 0.05) + i * 0.25) % 1, 0.85, 0.68);
       });
       th.actors.forEach(function(a, i){
         a.visible = true;
-        a.position.y = (th.floorTop - 0.58) + Math.abs(Math.sin(t * 4 + i * 1.5)) * 0.28;
-        a.rotation.y = Math.sin(t * 3 + i) * 0.9;
-        a.rotation.z = Math.sin(t * 4 + i * 2) * 0.18;
+        a.position.y = (th.floorTop - 0.58) + Math.abs(Math.sin(t * (th.show ? 4 : 2.6) + i * 1.5)) * 0.28;
+        a.rotation.y = Math.sin(t * (th.show ? 3 : 2) + i) * 0.9;
+        a.rotation.z = Math.sin(t * (th.show ? 4 : 2.6) + i * 2) * 0.18;
       });
-      if(Math.random() < dt * 14){
+      if(th.show && Math.random() < dt * 14){
         // 彩屑按舞台局部坐标生成，并随剧场朝向旋转到世界（不再直接加世界坐标）
         const gp = th.group.position, ry = th.group.rotation.y;
         const lx = rnd(-4.4, 4.4), lz = rnd(-2.8, 1.6);
@@ -595,21 +599,33 @@ function updateV2(dt, t){
       th.actors.forEach(function(a){ a.visible = false; });
     }
     th.bulbs.forEach(function(b, i){ b.scale.setScalar(1 + 0.25 * Math.sin(t * 4 + i * 0.9)); });
-    th.tl.intensity = (th.show ? 26 : 12) * environmentLightScale();
+    th.tl.intensity = (th.show ? 26 : (previewOn ? 19 : 12)) * environmentLightScale();
   }
   // 鬼屋外观动画
   if(S.ghostManor){
     const gm = S.ghostManor;
+    const bfs = (gm.batBoost || 0) > 0 ? 2.4 : 1;
+    if(gm.batBoost > 0) gm.batBoost -= dt;
+    gm.batT = (gm.batT || 0) + dt * bfs;
     gm.bats.forEach(function(b){
-      const a = b.ph + t * b.sp;
+      const a = b.ph + gm.batT * b.sp;
       b.grp.position.set(Math.cos(a) * b.r, b.h + Math.sin(t * 1.2 + b.ph) * 0.8, 2.5 + Math.sin(a) * b.r * 0.6);
       b.grp.rotation.y = -a + Math.PI / 2;
       const flap = Math.sin(t * 15 + b.ph) * 0.75;
       b.wl.rotation.z = 0.35 + flap; b.wr.rotation.z = -0.35 - flap;
     });
     gm.winMats.forEach(function(m, i){ m.emissiveIntensity = 1.0 + 0.5 * Math.sin(t * 6 + i * 2.3) + (Math.sin(t * 19 + i * 7) > 0.9 ? 0.9 : 0); });
-    gm.doorGlow.material.opacity = 0.32 + 0.18 * Math.sin(t * 2.2);
+    gm.doorGlow.material.opacity = 0.32 + 0.18 * Math.sin(t * 2.2) + ((gm.batBoost || 0) > 0 ? 0.22 : 0);
     gm.mists.forEach(function(m, i){ m.sp.position.x = m.x + Math.sin(t * 0.3 + m.ph) * 1.8; m.sp.material.opacity = 0.08 + 0.05 * Math.sin(t * 0.6 + i); });
+    if(gm.wisps){
+      const nf = (typeof envCur !== 'undefined' && envCur) ? clamp(envCur.stars, 0, 1) : 0;
+      gm.wisps.forEach(function(w, i){
+        const a = t * 0.5 + i * 2.1;
+        w.core.position.set(w.bx + Math.cos(a) * 0.55, w.by + Math.sin(t * 1.4 + w.ph) * 0.28, w.bz + Math.sin(a) * 0.45);
+        w.halo.position.copy(w.core.position);
+        w.halo.material.opacity = 0.34 + 0.22 * nf + 0.14 * Math.sin(t * 2.6 + i * 1.7);
+      });
+    }
   }
   // 鬼屋关卡
   updateGhostRide(dt, t);

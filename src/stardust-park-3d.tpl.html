@@ -236,6 +236,24 @@
   #guideCard .k{color:var(--gold);font-weight:600}
   #guideClose{margin-top:4px;width:100%}
 
+  /* ===== 园区广播 / 园区见闻 ===== */
+  #parkTicker{
+    position:absolute;left:12px;bottom:74px;z-index:3;max-width:250px;display:flex;align-items:center;gap:7px;
+    padding:7px 12px;border-radius:12px;border:1px solid rgba(255,217,138,.3);background:rgba(8,11,32,.82);
+    color:var(--text);font-size:12px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.38);
+    opacity:0;transform:translateY(6px);transition:opacity .35s ease,transform .35s ease;pointer-events:none;
+  }
+  #parkTicker.show{opacity:1;transform:none}
+  #parkTicker .pt-ico{flex:none;color:var(--gold)}
+  #parkTicker .pt-who{color:var(--gold);font-weight:600;margin-right:3px}
+  .life-list{list-style:none;padding:0;margin:2px 0 0;display:flex;flex-direction:column;gap:6px}
+  .life-item{font-size:12px;line-height:1.55;color:var(--muted);border-left:2px solid rgba(255,217,138,.32);padding-left:8px}
+  .life-item b{color:var(--gold);font-weight:600}
+  .life-item .lt{color:rgba(168,163,196,.6);font-variant-numeric:tabular-nums;margin-right:4px}
+  @media (max-width: 560px){
+    #parkTicker{left:8px;bottom:70px;max-width:210px;font-size:11px;padding:6px 10px}
+  }
+
   /* ===== 窄屏 ===== */
   @media (max-width: 920px){
     #minimap{width:178px}
@@ -306,13 +324,15 @@
             <li><span class="k">看</span>：按住拖动旋转视角；滚轮缩放；手机单指转、双指捏合缩放 / 拖动。</li>
             <li><span class="k">玩</span>：点设施或地标的光环互动；点地面会撒起一圈星屑；左上角地图点地标可把镜头移过去。</li>
             <li><span class="k">逛</span>：7 条大道与 7 面分区旗幡围绕中央「星冠缪斯」许愿池；白天看云，黄昏点灯，入夜地标光柱升起。</li>
-            <li><span class="k">偶遇</span>：22:00 花车巡游；鬼屋可走进去玩；旋转木马、过山车、小列车都能坐。</li>
+            <li><span class="k">偶遇</span>：22:00 花车巡游（有旗手开道）；鬼屋可走进去玩；旋转木马、过山车、小列车都能坐。</li>
+            <li><span class="k">住客</span>：巡场员阿钟、气球小贩浮浮、夜巡邮差星邮会在园里走动、互相打招呼、下雨撑伞，还会顺手点亮/惊动各处设施；见闻记在右侧「园区见闻」。</li>
           </ul>
           <button class="btn btn-primary" id="guideClose">知道了，开始游园</button>
         </div>
       </div>
       <div id="interactBar"></div>
       <div id="toast"></div>
+      <div id="parkTicker"><span class="pt-ico">✦</span><span class="pt-text"></span></div>
       <div id="glFail">当前环境没有可用的 WebGL，3D 游乐园暂时打不开。<br>请换一个支持 WebGL 的浏览器或开启硬件加速。</div>
       <div class="dock">
         <button id="btnAuto" class="btn btn-primary">✦ 让它自己逛</button>
@@ -338,6 +358,12 @@
         <div class="sec-title">游园纪事<span class="count" id="logCount"></span></div>
         <ol class="log-list" id="logList"></ol>
         <div class="empty" id="logEmpty">还没有故事。<br>拖拽旋转视角，点一点园子里的设施；或者让它自己逛一圈。</div>
+      </div>
+
+      <div class="as-section">
+        <div class="sec-title">园区见闻<span class="count" id="lifeCount"></span></div>
+        <ul class="life-list" id="lifeList"></ul>
+        <div class="foot-note" id="lifeEmpty">园里的三位住客正各自忙活……</div>
       </div>
 
       <div class="as-section">
@@ -1076,6 +1102,12 @@ function buildFerris(){
     wheel.add(beam(0, 0, 0, Math.cos(a)*R, Math.sin(a)*R, 0, 0.045, emiMat(0xffe2a8, 0.35)));
   }
   const hub = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), emiMat(0xffd98a, 1.5)); wheel.add(hub);
+  const hubStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), emiMat(0xfff1c0, 1.9)); hubStar.position.set(0, 0, 0.52); wheel.add(hubStar);
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(R * 0.56, 0.035, 6, 48), emiMat(0xffe2a8, 0.28)));
+  for(let i = 0; i < 12; i++){
+    const a1 = i * Math.PI / 6, a2 = a1 + Math.PI / 12, r2 = R * 0.56;
+    wheel.add(beam(Math.cos(a1) * R, Math.sin(a1) * R, 0, Math.cos(a2) * r2, Math.sin(a2) * r2, 0, 0.03, emiMat(0xffe2a8, 0.27)));
+  }
   const bulbMats = BULB_COLORS.map(c => emiMat(c, 2.0));
   for(let i=0;i<28;i++){
     const a = i*Math.PI*2/28;
@@ -1101,10 +1133,31 @@ function buildFerris(){
     g.add(cab); cabins.push(cab);
   }
   const bear = buildBear(); bear.position.set(2.5, 0, 2.3); bear.rotation.y = -0.45; g.add(bear);
+  // 登轮台阶 / 排队栏 / 入口门架招牌 / 顶旗
+  for(let i = 0; i < 3; i++) g.add(boxMesh(2.4, 0.14, 0.34, stdMat(0x34306a), 0, 0.27 - i * 0.09, 2.03 + i * 0.32));
+  const ropeMat = stdMat(0xff9ab5, { emissive: 0x8a3550, emissiveIntensity: 0.25 });
+  for(const sx of [-2.35, 2.35]){
+    for(const pz of [-0.4, 1.25]){
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.95, 8), steel); post.position.set(sx, 0.78, pz); g.add(post);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), emiMat(0xffd98a, 1.7)); knob.position.set(sx, 1.28, pz); g.add(knob);
+    }
+    g.add(boxMesh(0.045, 0.045, 1.65, ropeMat, sx, 1.08, 0.42));
+  }
+  for(const sx of [-1.45, 1.45]){
+    const mp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 4.25, 8), steel); mp.position.set(sx, 2.4, 1.0); g.add(mp);
+  }
+  const marquee = makeSign('星轮摩天轮', 2.9, 0.78, { bg: '#221a4a', fg: '#ffe1a3', border: '#ffd98a' });
+  marquee.position.set(0, 4.98, 1.04); g.add(marquee);
+  g.add(boxMesh(3.15, 0.1, 0.22, emiMat(0xffd98a, 0.9), 0, 5.46, 1.04));
+  const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.5, 8), steel); flagPole.position.set(0, F.cy + R + 1.62, 0); g.add(flagPole);
+  const topFlag = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.36, 4, 1), new THREE.MeshBasicMaterial({ color: 0xff9ab5, side: THREE.DoubleSide }));
+  topFlag.position.set(0.34, F.cy + R + 2.05, 0); g.add(topFlag);
   scene.add(g);
-  structures.ferris = { group: g, wheel: wheel, cabins: cabins, bulbMats: bulbMats, star: star,
+  structures.ferris = { group: g, wheel: wheel, cabins: cabins, bulbMats: bulbMats, star: star, hubStar: hubStar, topFlag: topFlag,
     update(t){
       wheel.rotation.z = F.angle;
+      hubStar.rotation.y = t * 1.5; hubStar.rotation.x = t * 0.6;
+      topFlag.rotation.y = Math.sin(t * 3.1) * 0.38; topFlag.scale.x = 0.82 + 0.18 * Math.sin(t * 5.2);
       for(let k=0;k<4;k++) bulbMats[k].emissiveIntensity = 1.7 + 0.6*Math.sin(t*2.8 + k*1.4);
       for(let i=0;i<8;i++){
         const a = F.angle + i*Math.PI*2/8;
@@ -1124,6 +1177,34 @@ function buildCarousel(){
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 5.6, 16), stdMat(0xd9b36a, { metalness: 0.4, roughness: 0.4 })); pole.position.y = 3.2; g.add(pole);
   const canopy = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.4, 20, 1, true), stdMat(0xe86a8a, { emissive: 0xc24a72, emissiveIntensity: 0.38, roughness: 0.7, side: THREE.DoubleSide }));
   canopy.position.y = 6.15; g.add(canopy);
+  const ribMat = emiMat(0xffe6c4, 0.45);
+  for(let i = 0; i < 12; i++){
+    const a = i / 12 * Math.PI * 2;
+    g.add(beam(Math.cos(a) * 0.42, 7.28, Math.sin(a) * 0.42, Math.cos(a) * 5.12, 4.99, Math.sin(a) * 5.12, 0.035, ribMat));
+  }
+  // 扇贝垂帘（三色围边）
+  const valMats = [
+    stdMat(0xe86a8a, { side: THREE.DoubleSide, emissive: 0x7a2c44, emissiveIntensity: 0.25 }),
+    stdMat(0xffe6c4, { side: THREE.DoubleSide }),
+    stdMat(0xb9a4ff, { side: THREE.DoubleSide, emissive: 0x4a3a8a, emissiveIntensity: 0.25 })
+  ];
+  for(let i = 0; i < 20; i++){
+    const a = i / 20 * Math.PI * 2;
+    const v = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.58, 4), valMats[i % 3]);
+    v.rotation.x = Math.PI; v.rotation.y = a; v.position.set(Math.cos(a) * 5.02, 4.64, Math.sin(a) * 5.02);
+    v.scale.set(1, 1, 0.55); g.add(v);
+  }
+  // 中央镜面鼓（6 面金框镜）
+  const frameG = stdMat(0xd9b36a, { metalness: 0.55, roughness: 0.35, emissive: 0x6a4a14, emissiveIntensity: 0.35 });
+  const mirrorM = new THREE.MeshStandardMaterial({ color: 0xdff3ff, metalness: 0.92, roughness: 0.12, emissive: 0x6a8cb0, emissiveIntensity: 0.42 });
+  for(let i = 0; i < 6; i++){
+    const a = i / 6 * Math.PI * 2;
+    const ry = Math.PI / 2 - a;
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.95, 0.07), frameG);
+    fr.position.set(Math.cos(a) * 0.76, 2.45, Math.sin(a) * 0.76); fr.rotation.y = ry; g.add(fr);
+    const mi = new THREE.Mesh(new THREE.BoxGeometry(0.64, 1.78, 0.08), mirrorM);
+    mi.position.set(Math.cos(a) * 0.81, 2.45, Math.sin(a) * 0.81); mi.rotation.y = ry; g.add(mi);
+  }
   const trim = new THREE.Mesh(new THREE.TorusGeometry(5.14, 0.09, 8, 64), emiMat(0xffe6c4, 0.9)); trim.rotation.x = Math.PI/2; trim.position.y = 4.98; g.add(trim);
   const bulbMats = BULB_COLORS.map(c => emiMat(c, 2.0));
   for(let i=0;i<16;i++){
@@ -1150,6 +1231,13 @@ function buildCarousel(){
     }
     const saddle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), stdMat(0xe8507a, { emissive: 0xe8507a, emissiveIntensity: 0.28 }));
     saddle.scale.set(1.1, 0.5, 0.9); saddle.position.set(-0.02, 1.82, 0); hg.add(saddle);
+    // 鞍毯 / 鬃毛 / 马尾
+    hg.add(boxMesh(0.46, 0.055, 0.38, i % 2 ? stdMat(0xffe6c4) : stdMat(0xffd98a, { emissive: 0xffb84d, emissiveIntensity: 0.2 }), -0.02, 1.73, 0));
+    const hairM = stdMat(i % 2 ? 0x5a2a4a : 0x3a2444);
+    const mane = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.32, 3, 6), hairM); mane.position.set(0.37, 2.05, 0); mane.rotation.z = -0.5; hg.add(mane);
+    const lock = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), hairM); lock.position.set(0.64, 2.36, 0); hg.add(lock);
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.36, 3, 6), hairM); tail.position.set(-0.52, 1.56, 0); tail.rotation.z = 0.52; hg.add(tail);
+    const tailTuft = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), hairM); tailTuft.position.set(-0.65, 1.38, 0); hg.add(tailTuft);
     const hpole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.3, 6), stdMat(0xffd98a, { emissive: 0xffd98a, emissiveIntensity: 0.45, metalness: 0.5 }));
     hpole.position.y = 2.7; hg.add(hpole);
     hg.position.set(Math.cos(a)*R, 0, Math.sin(a)*R);
@@ -1269,6 +1357,9 @@ function buildPool(){
   const gold = stdMat(0xffd98a, { metalness: 0.75, roughness: 0.28, emissive: 0xffb84d, emissiveIntensity: 0.42 });
   const stoneM = stdMat(0x6a6598, { roughness: 0.82 });
   const addAt = function(mesh, x, y, z, rx, ry, rz){ mesh.position.set(x, y, z); if(rx) mesh.rotation.x = rx; if(ry) mesh.rotation.y = ry; if(rz) mesh.rotation.z = rz; g.add(mesh); return mesh; };
+  // 双层石阶底座（收在环路内缘以内）
+  addAt(new THREE.Mesh(new THREE.CylinderGeometry(4.72, 4.94, 0.16, 64), stdMat(0x55518e, { roughness: 0.88 })), 0, 0.08, 0);
+  addAt(new THREE.Mesh(new THREE.TorusGeometry(4.74, 0.055, 6, 72), gold), 0, 0.16, 0, Math.PI / 2);
   addAt(new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.15, 0.62, 36), stoneM), 0, 1.06, 0);
   addAt(new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 0.6, 32), marbleD), 0, 1.67, 0);
   addAt(new THREE.Mesh(new THREE.TorusGeometry(1.48, 0.07, 8, 40), gold), 0, 1.97, 0, Math.PI / 2);
@@ -1305,9 +1396,26 @@ function buildPool(){
   addAt(star, 0.82, 7.88, 0.35);
   const starGlow = makeGlowSprite(0xffe08a, 4.2, 0.62); starGlow.position.set(0.82, 7.88, 0.35); g.add(starGlow);
   const topGlow = makeGlowSprite(0xffd98a, 3.0, 0.4); topGlow.position.set(0, 7.1, 0); g.add(topGlow);
-  // 水花（内圈 8 股 + 外圈 10 股）
+  // 水花（内圈 8 股 + 外圈 10 股）+ 8 道弧形喷水 + 旋转星环
   const drops = []; const dropMat = emiMat(0xbfeaff, 1.9);
   for(let i = 0; i < 18; i++){ const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), dropMat); g.add(d); drops.push(d); }
+  const jetMat = new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false });
+  const jets = [], arcDrops = [], jetCurves = [], _poolTmp = new THREE.Vector3();
+  for(let i = 0; i < 8; i++){
+    const a = i / 8 * Math.PI * 2 + 0.2, ca = Math.cos(a), sa = Math.sin(a);
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(ca * 2.02, 1.48, sa * 2.02),
+      new THREE.Vector3(ca * 3.05, 2.52, sa * 3.05),
+      new THREE.Vector3(ca * 3.52, 0.84, sa * 3.52)
+    );
+    jetCurves.push(curve);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.04, 6, false), jetMat); g.add(tube); jets.push(tube);
+    const ad = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), dropMat); g.add(ad); arcDrops.push(ad);
+  }
+  const haloGroup = new THREE.Group(); haloGroup.position.set(0.82, 7.88, 0.35); g.add(haloGroup);
+  const haloRingA = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.028, 6, 36), emiMat(0xffe08a, 1.6)); haloRingA.rotation.x = 1.15; haloGroup.add(haloRingA);
+  const haloRingB = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.022, 6, 36), emiMat(0xfff1c0, 1.35)); haloRingB.rotation.set(-0.95, 0.65, 0); haloGroup.add(haloRingB);
+  for(let i = 0; i < 4; i++){ const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), emiMat(0xfff1c0, 1.9)); const a = i / 4 * Math.PI * 2; st.position.set(Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9); haloGroup.add(st); }
   // 池沿彩灯
   const lights = [];
   for(let i = 0; i < 14; i++){
@@ -1324,7 +1432,7 @@ function buildPool(){
   coin.rotation.x = Math.PI/2; coin.visible = false; g.add(coin);
   const poolLight = new THREE.PointLight(0x8fd8ff, 16, 18, 2); poolLight.position.set(0, 4.2, 0); g.add(poolLight); poolLight.userData.base = 16; dimLights.push(poolLight);
   scene.add(g);
-  structures.pool = { group: g, water: water, waterMat: waterMat, drops: drops, lights: lights, ripples: ripples, coin: coin, coinState: { active: false, t: 0 },
+  structures.pool = { group: g, water: water, waterMat: waterMat, drops: drops, jets: jets, arcDrops: arcDrops, haloGroup: haloGroup, lights: lights, ripples: ripples, coin: coin, coinState: { active: false, t: 0 },
     addRipple(wx, wz){
       let dx = clamp(wx - POS.pool.x, -3.2, 3.2), dz = clamp(wz - POS.pool.z, -3.2, 3.2);
       const dd = Math.hypot(dx, dz); if(dd < 2.25){ const k = 2.25 / Math.max(dd, 0.01); dx *= k; dz *= k; }
@@ -1369,6 +1477,16 @@ function buildPool(){
       }
       waterMat.emissiveIntensity = 0.47 + 0.09*Math.sin(t*1.6);
       starGlow.material.opacity = 0.5 + 0.12 * Math.sin(t * 2.2);
+      for(let i = 0; i < arcDrops.length; i++){
+        const u = ((t * 0.7 + i / arcDrops.length) % 1 + 1) % 1;
+        jetCurves[i].getPoint(u, _poolTmp);
+        arcDrops[i].position.copy(_poolTmp);
+        arcDrops[i].scale.setScalar(0.8 + 0.35 * Math.sin(u * Math.PI));
+      }
+      jetMat.opacity = 0.32 + 0.12 * Math.sin(t * 2.1);
+      haloGroup.rotation.y = t * 0.9;
+      haloRingA.rotation.z = t * 1.25;
+      haloRingB.rotation.z = -t * 0.8;
     }
   };
 }
@@ -1501,11 +1619,50 @@ function buildParade(){
     const wh2 = wh.clone(); wh2.position.z = -0.56; g.add(wh2);
   }
   const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.2), emiMat(0xfff3cf, 1.8)); star.position.set(1.72, 0.45, 0); g.add(star);
+  const ringTrim = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.045, 6, 24), emiMat(0xffe6c4, 1.3)); ringTrim.rotation.x = Math.PI/2; ringTrim.position.y = 0.84; g.add(ringTrim);
+  [0xff9ab5, 0x9fe8ff, 0xffd98a].forEach(function(c, i){
+    const bx = -1.52 - i * 0.14, bz = (i - 1) * 0.62, by = 1.58 + i * 0.18;
+    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 9), stdMat(c, { emissive: c, emissiveIntensity: 0.3, roughness: 0.5 }));
+    bl.scale.set(1, 1.14, 1); bl.position.set(bx, by, bz); g.add(bl);
+    g.add(beam(-1.05, 0.5, 0, bx, by - 0.3, bz, 0.012, stdMat(0xffe6c4)));
+  });
+  for(const sz of [-0.92, 0.92]){
+    const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), emiMat(0xfff1c0, 1.8)); lamp.position.set(0.3, 0.92, sz); g.add(lamp);
+  }
+  // 车体侧灯串 + 小旗饰
+  for(let i = 0; i < 10; i++){
+    const a = i / 10 * Math.PI * 2;
+    const bx = Math.cos(a) * 1.66, bz = Math.sin(a) * 0.78;
+    if(bx < -1.1) continue;
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), emiMat([0xff9ab5, 0xffd98a, 0x9fe8ff, 0xc3b0ff][i % 4], 1.9));
+    bead.position.set(bx, 0.58 + Math.sin(a) * 0.22, bz); g.add(bead);
+  }
+  g.add(boxMesh(0.06, 0.5, 0.06, stdMat(0xffd98a), 1.72, 0.98, 0.42));
+  const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.44, 4), new THREE.MeshBasicMaterial({ color: 0xff9ab5, side: THREE.DoubleSide }));
+  pennant.rotation.z = Math.PI / 2; pennant.position.set(1.9, 1.16, 0.42); g.add(pennant);
   const glow = makeGlowSprite(0xffd98a, 4.2, 0.4); glow.position.y = 0.5; g.add(glow);
+  const paradeLight = new THREE.PointLight(0xffd98a, 26, 16, 2); paradeLight.position.set(0, 1.7, 0); g.add(paradeLight);
+  paradeLight.userData.base = 26; dimLights.push(paradeLight);
   g.visible = false; scene.add(g);
   const pick = new THREE.Mesh(new THREE.SphereGeometry(2.0, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   pick.userData.sid = 'parade'; g.add(pick);
-  paradeStruct = { curve: curve, group: g, pick: pick, t: 0, active: false, noteAcc: 0 };
+  // 巡游旗手 ×2（拿星旗开道 / 压阵）
+  function makeBearer(color, flagColor){
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.42, 4, 8), stdMat(color, { emissive: color, emissiveIntensity: 0.25 })); body.position.y = 0.95; grp.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), stdMat(0xffe6c4)); head.position.y = 1.46; grp.add(head);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.4, 8), stdMat(flagColor, { emissive: flagColor, emissiveIntensity: 0.3 })); hat.position.y = 1.78; grp.add(hat);
+    const legs = [];
+    for(const lz of [-0.11, 0.11]){ const lg = boxMesh(0.12, 0.58, 0.15, stdMat(0x4a3b70), 0, 0.33, lz); grp.add(lg); legs.push(lg); }
+    const arm = new THREE.Group(); arm.position.set(0.18, 1.05, 0.1); grp.add(arm);
+    arm.add(boxMesh(0.1, 0.44, 0.1, stdMat(color), 0.05, 0.1, 0));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.0, 6), stdMat(0xffd98a)); pole.position.set(0.18, 0.7, 0); arm.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.42, 4, 1), new THREE.MeshBasicMaterial({ color: flagColor, side: THREE.DoubleSide })); flag.position.set(0.56, 1.5, 0); arm.add(flag);
+    grp.visible = false; grp.scale.setScalar(1.1); scene.add(grp);
+    return { grp: grp, arm: arm, flag: flag, legs: legs };
+  }
+  const performers = [makeBearer(0xff9ab5, 0xffd98a), makeBearer(0x9fe8ff, 0xc3b0ff)];
+  paradeStruct = { curve: curve, group: g, pick: pick, t: 0, active: false, noteAcc: 0, performers: performers };
 }
 
 /* ----- 通用粒子场（Points，用于尾迹 / 烟花 / 爆米花） ----- */

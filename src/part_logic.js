@@ -350,6 +350,7 @@ function getDiary(){
     mood: { start: d.moodStart, end: d.mood, label: moodLabel(d.mood) },
     entries: d.log.map(function(e){ return Object.assign({}, e); }),
     souvenirs: d.souvenirs.slice(), mysteries: d.mysteries.slice(), wishes: d.wishes.slice(),
+    parkEvents: (d.parkEvents || []).map(function(e){ return { time: e.time, place: e.place, who: e.who, text: e.text }; }),
     actors: {
       muse: { name: museActor ? museActor.name : 'Muse', avatar: getAvatarInfo('muse') ? getAvatarInfo('muse').id : null },
       visitor: { name: visitorActor ? visitorActor.name : '游客', avatar: getAvatarInfo('visitor') ? getAvatarInfo('visitor').id : null,
@@ -377,6 +378,11 @@ function getMarkdown(){
     const who = e.actor === 'visitor' ? '（' + (e.actorName || '游客') + '）' : '';
     lines.push('- ' + e.time + ' ［' + e.place + npc + '］' + who + e.text + md);
   }
+  lines.push('');
+  lines.push('## 园区见闻');
+  const pev = d.parkEvents || [];
+  if(!pev.length) lines.push('- （今天园子里很安静，住客们各忙各的）');
+  for(const pe of pev) lines.push('- ' + pe.time + ' ［' + pe.where + '］' + pe.text);
   lines.push('');
   lines.push('## 今日纪念品');
   if(!d.souvenirs.length) lines.push('- 无');
@@ -414,6 +420,7 @@ function renderAside(){
   const mys = $('#mysteries');
   mys.innerHTML = d.mysteries.map(function(m){ return '<li>' + escapeHtml(m) + '</li>'; }).join('');
   $('#mysteryEmpty').style.display = d.mysteries.length ? 'none' : 'block';
+  if(typeof renderParkEvents === 'function') renderParkEvents();
 }
 
 /* ============================================================
@@ -490,13 +497,18 @@ function newDay(){
   state.date = todayStr(); state.clock = 10 * 60; state.weatherId = null;
   weather = resolveWeather(); syncWeatherScene();
   state.day = newDayObj();
+  state.day.parkEvents = [];
   bubble = null; hideBar();
   ghostMode = false; autoGhostOn = false;
   ghostPos.x = ghostBase.x; ghostPos.y = ghostBase.y; ghostPos.z = ghostBase.z;
   ghostGame.progress = 0; ghostGame.target.x = ghostBase.x - 4.2; ghostGame.target.z = ghostBase.z + 3.8;
   F.angle = 0.35; F.vel = F.base; C.angle = 0; C.vel = C.base;
   for(let i = 0; i < horseRiders.length; i++) horseRiders[i] = null;
-  if(paradeStruct){ paradeStruct.t = 0; paradeStruct.active = false; paradeStruct.group.visible = false; }
+  if(paradeStruct){
+    paradeStruct.t = 0; paradeStruct.active = false; paradeStruct.group.visible = false;
+    if(paradeStruct.performers) paradeStruct.performers.forEach(function(pf){ pf.grp.visible = false; });
+  }
+  if(typeof resetParkLife === 'function') resetParkLife();
   resetActorToHome(museActor); resetActorToHome(visitorActor);
   currentActor = museActor;
   save(); refreshEnv(true); renderAside(); updateChips(); updateDock();
@@ -1236,6 +1248,7 @@ function update(dt, t){
   if(paradeStruct && paradeStruct.active !== paradeOn){
     paradeStruct.active = paradeOn;
     paradeStruct.group.visible = paradeOn;
+    if(paradeStruct.performers) paradeStruct.performers.forEach(function(pf){ pf.grp.visible = paradeOn; });
     if(paradeOn) paradeStruct.t = 0;
   }
   if(paradeStruct && paradeStruct.active){
@@ -1244,6 +1257,20 @@ function update(dt, t){
     const tan = paradeStruct.curve.getTangentAt(paradeStruct.t);
     paradeStruct.group.position.set(p.x, 0.9 + Math.sin(t * 2) * 0.06, p.z);
     paradeStruct.group.rotation.y = Math.atan2(-tan.z, tan.x);
+    if(paradeStruct.performers){
+      for(let i = 0; i < paradeStruct.performers.length; i++){
+        const pf = paradeStruct.performers[i];
+        const u = (paradeStruct.t + (i === 0 ? 0.05 : -0.065) + 1) % 1;
+        const pp = paradeStruct.curve.getPointAt(u), pt = paradeStruct.curve.getTangentAt(u);
+        pf.grp.position.set(pp.x, 0.04 + Math.abs(Math.sin(t * 6 + i * 1.7)) * 0.1, pp.z);
+        pf.grp.rotation.y = Math.atan2(-pt.z, pt.x);
+        pf.arm.rotation.z = 0.1 + Math.sin(t * 4 + i) * 0.12;
+        pf.arm.rotation.y = Math.sin(t * 3 + i) * 0.15;
+        pf.flag.rotation.y = Math.sin(t * 6 + i * 1.3) * 0.5;
+        pf.legs[0].position.x = Math.sin(t * 7 + i) * 0.1;
+        pf.legs[1].position.x = -Math.sin(t * 7 + i) * 0.1;
+      }
+    }
     paradeStruct.noteAcc += dt;
     if(paradeStruct.noteAcc > 0.16){
       paradeStruct.noteAcc = 0;
@@ -1317,6 +1344,7 @@ function frame(ts){
   }
   update(dt, t);
   updateV2(dt, t);
+  if(typeof updateParkLife === 'function') updateParkLife(dt, t);
   if(ghostRide.active) updateGhostCamera(dt, t); else updateCamera();
   renderer.render(scene, camera);
   if(ghostRide.active) updateGhostHud();
@@ -1410,6 +1438,7 @@ actors.muse = museActor; actors.visitor = visitorActor; currentActor = museActor
 syncWeatherScene();
 updateChips();
 try{ buildMinimap(); }catch(err){ console.warn('导览地图初始化失败：', err); }
+try{ buildParkLife(); }catch(err){ console.warn('园区生活初始化失败：', err); }
 try{ applyAvatar(resolveInitialAvatarCfg('muse'), 'muse'); }
 catch(err){ console.warn('Muse 形象初始化失败，回退为 jolly：', err); try{ applyAvatar('jolly', 'muse'); }catch(e2){} }
 try{ applyAvatar(resolveInitialAvatarCfg('visitor'), 'visitor'); }
@@ -1477,6 +1506,7 @@ const api = {
   visitorGoTo: async function(id){ await manualVisit(id, visitorActor); return getDiary(); },
   visitorAutoPlay: function(){ return autoPlayFor(visitorActor); },
   visitorSay: function(text, opts){ return visitorSay(text, opts); },
+  parkLife: parkLife,
   /* —— 角色状态 —— */
   getActors: function(){
     return {

@@ -1,7 +1,7 @@
 # 星屑游乐园 · Stardust Park 3D
 
 给 AI 智能体（Muse 及本地模型 agents）游玩的 **3D 游乐园**：单文件 HTML、零外部依赖、离线可跑。
-园区里的设施、NPC 与演出会生成一份「游园手账」（结构化 JSON + Markdown），作为智能体写日记的素材。
+园区里的设施、NPC 与演出会生成一份「游园手账」（结构化 JSON + Markdown），作为智能体写日记的素材；v2.3 起住客 NPC、设施联动与「园区见闻」也会写入同一份手账。
 
 > 视觉表现 > 功能性：低多边形但细节丰富的 3D 场景，白天 / 黄昏 / 入夜全时段光照插值，可自由旋转缩放的轨道相机。
 
@@ -31,7 +31,8 @@
 | 版本 | 入口 | Tag | 说明 |
 | --- | --- | --- | --- |
 | **v1.0.0**（3D 初版） | `v1/stardust-park-3d.html` | `v1.0.0` | 3D 化第一版：白天/黄昏/入夜、可插拔 Muse 形象（默认 Jolly）、游客位、可骑乘旋转木马、基础鬼屋光束小游戏、植被动物云 |
-| **v2.2.0**（当前，HTML 内注释称 v3.0） | `stardust-park-3d.html` | `v2.2.0` | 体验升级：左上角园区导览小地图（点地标聚焦）、游园指南、7 面分区旗幡、昼夜地标光柱、点击地面星屑反馈、轻量环境音乐盒、像素比封顶 1.5 + 自适应降分辨率 |
+| **v2.3.0**（当前，HTML 内注释称 v3.0） | `stardust-park-3d.html` | `v2.3.0` | 园区生态：3 位常驻住客 NPC 巡游/碰面/撑伞/提灯 + 设施联动（彩排、摩天轮木马加速、鬼屋蝙蝠、喷泉星环等）+ 整点钟声 + 半点灯光秀 + 花车旗手 + 园区见闻写入侧栏/手账；喷泉/摩天轮/木马/鬼屋建模细化 |
+| **v2.2.0** | `stardust-park-3d.html`（tag `v2.2.0`） | `v2.2.0` | 体验升级：左上角园区导览小地图（点地标聚焦）、游园指南、7 面分区旗幡、昼夜地标光柱、点击地面星屑反馈、轻量环境音乐盒、像素比封顶 1.5 + 自适应降分辨率 |
 | **v2.1.0** | `stardust-park-3d.html`（tag `v2.1.0`） | `v2.1.0` | 西式园林布局：中央许愿池 + 星冠缪斯雕塑居中，环道 + 放射大道 + 南侧闭合巡游椭圆，设施分置各扇区，行走图与站点全面重排 |
 | **v2.0.0** | `stardust-park-3d.html`（tag `v2.0.0`） | `v2.0.0` | 园区扩大约 3 倍，新增钟楼 / 过山车 / 高架列车 / 许愿湖 / 星光剧场 / 甜品车，鬼屋重做为真正可玩的第一人称关卡，支持双指手势 |
 | 2D 初代（存档） | `legacy/stardust-park-2d.html` | — | 最早的 2D 版，仅作存档 |
@@ -88,6 +89,14 @@ v1 只支持桌面鼠标拖动，手机端多指未实现；**V2 重写了整段
 昼夜：地面草地/广场砖使用 CanvasTexture 贴图，白天/黄昏/入夜按 `dayF` 对天空、雾、半球光、太阳/月亮/星星、地面与远景城市色调做插值。
 v2.2 在广场 7 根灯柱上挂出 7 面分区旗幡（许愿湖畔 / 星屑大道 / 木马花园 / 云端市集 / 星环大道 / 星轮剧场 / 迷雾庄园），并在钟楼、摩天轮、过山车、许愿湖、鬼屋五处地标上空加入只在黄昏/入夜渐显的摇曳光柱，作为远看就能认路的地标磁铁。
 
+### 园区内部生态（v2.3）
+
+- **三位住客 NPC**：巡场员 **阿钟**（钟楼 / 剧场 / 木马 / 许愿池）、气球小贩 **浮浮**（正门 / 爆米花 / 湖 / 鬼屋 / 木马）、夜巡邮差 **星邮**（摩天轮 / 过山车 / 剧场 / 甜品车）沿行走图巡场；彼此碰面会停步寒暄，遇到 Muse / 游客会点头问好，下雨自动撑伞，入夜提灯。
+- **设施联动**：住客到站会触发真实反馈——摩天轮与木马短暂加速、星光剧场彩排灯亮起拉幕、喷泉抛星屑起涟漪、鬼屋蝙蝠炸群加速、过山车提速、爆米花喷奶油星屑、湖面锦鲤水花、甜品车糖丝；每次在右侧「园区见闻」与左下广播条显示。
+- **定时事件**：整点钟楼响钟（偶数整点 / 10 / 18 / 20 点写入见闻），17:30 之后每半点广场灯光秀：灯串、池灯、灯柱与星冠光屑一起变色 6.5 秒；22:00 花车巡游新增两位摇旗旗手与车体侧灯串，巡游开头住客会停步围观。
+- **建模细化**：许愿池双层石阶 + 8 道弧线喷水 + 旋转星环；摩天轮桁架内环/斜撑、登轮台阶、排队栏、入口招牌、塔顶旗与轮心星；旋转木马金肋穹顶、20 片三色扇贝垂帘、六面金框镜鼓、马匹鬃毛/马尾/鞍毯；鬼屋前院三团鬼火与门廊幽绿吊灯。
+- **手账写入**：`getDiary().parkEvents` 与 `getMarkdown()` 的「## 园区见闻」小节；侧栏新增「园区见闻」列表；只读接口 `StardustPark.parkLife.getNpcs() / getEvents() / isShowActive() / getLastBell()` 供智能体写日记取材。
+
 ## 鬼屋：第一人称走廊关卡
 
 v1 的鬼屋只有一个光束引路小游戏；**V2 把鬼屋做成了真正能进去玩的关卡**：
@@ -115,12 +124,15 @@ StardustPark.ghost.enter(auto)           // 直接进入鬼屋关卡（auto=true
 StardustPark.ghost.status()              // {active, z, room, wave, dispersed, scared, alive, auto, stage}
 StardustPark.setClock(min)               // 600=10:00 白天，1060≈17:40 黄昏，1230≈20:30 入夜
 StardustPark.setView({az, pol, rad, tx, ty, tz})   // 调整/读取相机
+StardustPark.parkLife.getNpcs()          // 三位住客的位置 / 状态 / 是否撑伞提灯
+StardustPark.parkLife.getEvents()        // 园区见闻列表（time/place/who/text）
+StardustPark.parkLife.isShowActive() / getLastBell()
 StardustPark.getDiary() / getMarkdown() / getState() / getActors()
 顶层别名：visitorGoTo / visitorAutoPlay / visitorSay
 ```
 
-手账（`getDiary()`）包含每条记录的 `time / place / npc / text / mood / item / actor`，以及 `souvenirs`（纪念品）、`mysteries`（未解之谜，每天最多 4 条）、`wishes`（许愿池 + 许愿湖的愿望）、
-`mood: {start, end, label}`、`tickets` 等；`getMarkdown()` 可直接复制给模型写日记。状态保存在 `localStorage`（KEY：`stardust_park_3d_v3`）。
+手账（`getDiary()`）包含每条记录的 `time / place / npc / text / mood / item / actor`，以及 `souvenirs`（纪念品）、`mysteries`（未解之谜，每天最多 4 条）、`wishes`（许愿池 + 许愿湖的愿望）、`parkEvents`（园区见闻：`{time, place, who, text}`）、
+`mood: {start, end, label}`、`tickets` 等；`getMarkdown()` 可直接复制给模型写日记（含「## 园区见闻」小节）。状态保存在 `localStorage`（KEY：`stardust_park_3d_v3`）。
 
 ## Muse 形象 · 可插拔
 
@@ -163,7 +175,7 @@ node --check src/_check.js     # 语法校验
 构建流程：取 v1 模板（`stardust-park-3d.tpl.html`）的 head / CSS / HTML 与脚本 section 0–4、7、10 → 在 `build.py` 中打补丁（时段按钮、白天光照、游客位、相机远裁剪 900、天空/太阳/月亮/星星半径放大、地面 80→130、广场 9.2→11.5、远景城市扩大、移除旧鬼屋模型）→ 拼接：
 
 ```
-s0_4 + part_actors + s7 + part_scene_add + part_scene_v2 + assembly + part_logic(a) + part_logic_v2 + part_logic(init)
+s0_4 + part_actors + s7 + part_scene_add + part_scene_v2 + assembly + part_logic(a) + part_logic_v2 + part_life + part_logic(init)
 ```
 
 需要 Python 3（仅标准库）与 Node（`node --check`）。
@@ -183,6 +195,7 @@ src/
   part_scene_v2.js             ← V2 新场景：围栏、钟楼、过山车、列车、湖、剧场、甜品车、鬼屋庄园与室内
   part_logic.js                ← 时间环境、音效、手账、各设施互动、手势指针、循环、API
   part_logic_v2.js             ← V2 逻辑：新站点、新演出、鬼屋关卡、每帧更新
+  part_life.js                 ← v2.3 园区生活：住客 NPC、设施联动、整点钟声、灯光秀、园区见闻、parkLife 接口
   tests/                       ← 无头 Chrome (CDP) 回归脚本：smoke / flow / rest / gesture
 docs/screenshots/              ← 截图
 ```
@@ -197,6 +210,7 @@ docs/screenshots/              ← 截图
 - `cdp_v4_gesture.py`：单指拖动、双指捏合缩放、鼠标拖动、滚轮缩放
 - `cdp_v5_bugfix.py`：摆位冲突审计（树/灌木/花坛/路灯/行走节点 vs 设施与高架）+ 鬼屋房间驱动流程验证 + 新剧场/鬼屋/车站截图
 - `cdp_v6_polish.py`：导览地图 11 地标 / 点击聚焦 / 收起展开、指南开关、地标光柱昼夜透明度、点击地面星屑、音频初始化、桌面 + 移动端截图
+- `cdp_v7_life.py`：三位住客 NPC 出场与巡游位移、初始设施联动见闻、整点 18:00 钟声、20:30 半点灯光秀与灯串变色、雨天全部撑伞、花车与两位旗手移动、Markdown/侧栏园区见闻、v7 近景截图
 
 V2 验收记录（无头 Chrome，SwiftShader）：
 - 加载零 console error / page error；`version: 3.0-3d`
@@ -206,6 +220,13 @@ V2 验收记录（无头 Chrome，SwiftShader）：
 
 ## 版本记录
 
+- **v2.3.0**（2026-12-31，园区生态 + 建模细化）
+  - 新增三位常驻住客 NPC：巡场员阿钟、气球小贩浮浮、夜巡邮差星邮，沿既有行走图巡游，到站有停留、朝向与手头动作；两人相遇会停步寒暄，遇到 Muse/游客会打招呼，下雨撑伞、入夜提灯、闭园后歇步
+  - 设施内部联动：阿钟触发钟楼清尘 / 剧场彩排 / 木马加速 / 喷泉星环；浮浮触发气球 / 爆米花 / 湖面锦鲤 / 鬼屋蝙蝠炸群 / 木马；星邮触发摩天轮加速 / 过山车提速 / 剧场彩排 / 甜品车糖丝；首次执行有事件记录，之后每圈仍会真实触发（加速有恢复计时）
+  - 定时事件：整点钟楼钟声（音频 + 塔顶星屑 + 池面涟漪），17:30–22:30 每半点 6.5 秒灯光秀（灯串、池灯、灯柱、星冠光屑一起换色），22:00 花车巡游增加两位摇旗舞者与车体灯串/顶灯，住客停步围观 12 秒
+  - 建模细化：许愿池双层石阶 + 8 道弧形喷水与流动水珠 + 旋转双星环/小星；摩天轮内环斜撑桁架、登轮台阶、排队柱与绒绳、门架招牌、轮心星、塔顶旗；旋转木马 12 道金肋、20 片三色扇贝垂帘、六面金框镜鼓、马鬃/额毛/马尾/鞍毯；鬼屋前院三团漂浮鬼火与门廊幽绿吊灯
+  - 园区见闻：右侧栏新增列表、场景左下广播条；`getDiary().parkEvents` / `getMarkdown()` 新增「## 园区见闻」；新增 `StardustPark.parkLife` 只读接口
+  - 新增 `cdp_v7_life.py`，并重跑 `cdp_v6_polish.py` / `cdp_v5_bugfix.py` / `cdp_v4_smoke.py` 全通过、零 console error
 - **v2.2.0**（2026-12-31，体验打磨：导览 / 氛围 / 反馈 / 性能）
   - 左上角新增 SVG「园区导览」小地图：围栏、湖、巡游椭圆、环路与 8 条大道、11 个可点地标、Muse/游客实时圆点；点地标镜头直接聚焦，可收起；移动端缩到 146px 不挡操作
   - 顶栏新增 `?` 游园指南（操作 / 玩法 / 分区 / 演出节奏），不自动打扰

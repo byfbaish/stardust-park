@@ -29,6 +29,7 @@ logic = rd("part_logic.js")
 scene_add = rd("part_scene_add.js")
 scene_v2 = rd("part_scene_v2.js")
 logic_v2 = rd("part_logic_v2.js")
+life = rd("part_life.js")
 
 NEW_COMMENT = """<!--
   星屑游乐园 3D v3.0 (V2)  —  Muse 智能体的游乐园（白天 / 黄昏 / 入夜 · 3D 版 · 扩建园区）
@@ -42,6 +43,13 @@ NEW_COMMENT = """<!--
     · 视角：桌面鼠标左键拖动旋转、滚轮缩放；手机单指拖动旋转、双指捏合缩放 / 双指拖动旋转；
     · v2.2 体验：左上角可点地标聚焦的园区导览小地图、游园指南、广场 7 面分区旗幡、
       黄昏/入夜地标光柱、点击空地星屑涟漪、轻量 WebAudio 环境音乐盒、像素比 1.5 封顶 + 自适应降分辨率；
+    · v2.3 园区生态：三位常驻住客 NPC（巡场员阿钟 / 气球小贩浮浮 / 夜巡邮差星邮）沿路网巡游、
+      互相碰面寒暄、向 Muse 与游客打招呼、下雨撑伞、入夜提灯；他们会在各处触发设施联动
+      （摩天轮与木马短暂加速、剧场彩排、喷泉星环、鬼屋蝙蝠炸群、过山车提速、爆米花/湖/甜品反馈）；
+      整点钟声 + 17:30 后的半点灯光秀（灯串/池灯/灯柱变色 + 光屑）；花车新增两位旗手与车体灯串；
+      许愿池新增双层石阶、8 道弧形喷水、旋转星环光环；摩天轮新增桁架内环/登轮台阶/排队栏/招牌/顶旗；
+      旋转木马新增扇贝垂帘、金肋穹顶、六面镜鼓、马鬃马尾鞍毯；鬼屋前院新增鬼火与门廊吊灯；
+      园区见闻写入手账 JSON/Markdown 与侧栏，新增 StardustPark.parkLife 只读接口；
     · 步速提高，新增设施全部接入自动游园与游客（visitor）接口。
   【Muse 形象 · 可插拔】（沿用 v1）
     默认 Jolly（官方默认形象 3D 复刻）；?avatar=img&img=... / StardustPark.setAvatar / registerAvatar；
@@ -50,6 +58,7 @@ NEW_COMMENT = """<!--
     StardustPark.goTo(id)  id ∈ ticket | ferris | carousel | popcorn | ghost | wish | coaster | train | theater | lake | sweet
     StardustPark.autoPlay() / visitor.goTo(id) / visitor.autoPlay() / visitor.say(text, opts)
     StardustPark.setClock(600|1060|1230) / setView({az,pol,rad,tx,ty,tz}) / getDiary() / getMarkdown()
+    StardustPark.parkLife.getNpcs() / getEvents() / isShowActive() / getLastBell()
     window 'stardustpark:ready' 事件
 -->
 """
@@ -257,7 +266,7 @@ MARK = "/* ============================================================\n   19. 
 li = logic.index(MARK)
 logic_a, logic_init = logic[:li], logic[li:]
 
-out_script = (s0_4 + actors_s + "\n\n" + s7 + "\n" + scene_add + "\n" + scene_v2 + "\n" + assembly + "\n" + logic_a + "\n" + logic_v2 + "\n" + logic_init + "\n})();\n")
+out_script = (s0_4 + actors_s + "\n\n" + s7 + "\n" + scene_add + "\n" + scene_v2 + "\n" + assembly + "\n" + logic_a + "\n" + logic_v2 + "\n" + life + "\n" + logic_init + "\n})();\n")
 
 out = head + '<script>\n' + three + '\n</script>\n' + '<script>\n' + out_script + '</script>\n</body>\n</html>\n'
 with open(DST, "w", encoding="utf-8") as f:

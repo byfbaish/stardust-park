@@ -644,7 +644,24 @@ function buildGhostManor(){
     for(let i = 0; i < eyes.length; i++) eyes[i].position.y = 0.06 + Math.sin(t * 2.2 + i) * 0.02;
     lantGlow.material.opacity = 0.6 + 0.3 * Math.sin(t * 3.2); gb.position.y = Math.sin(t * 1.7) * 0.06;
   } };
-  structures.ghostManor = { group: g, winMats: winMats, doorGlow: doorGlow, bats: bats, mists: mists };
+  // 鬼火（前院三团，随夜色明灭漂浮）
+  const wisps = [];
+  [[-3.2, 2.35, 6.8, 0x9fe8ff], [3.2, 2.85, 6.6, 0xc3b0ff], [0.2, 2.15, 7.25, 0xb8ffcf]].forEach(function(wd, i){
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), emiMat(wd[3], 2.5));
+    core.position.set(wd[0], wd[1], wd[2]);
+    const halo = makeGlowSprite(wd[3], 3.6, 0.68); halo.position.copy(core.position);
+    g.add(core, halo);
+    wisps.push({ core: core, halo: halo, bx: wd[0], by: wd[1], bz: wd[2], ph: i * 2.1 });
+  });
+  // 门廊两盏幽绿吊灯
+  for(const sx of [-2.0, 2.0]){
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.75, 5), stdMat(0x2a2445));
+    chain.position.set(sx, 4.85, 5.92); g.add(chain);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.22), emiMat(0xb8ffcf, 1.5));
+    lamp.position.set(sx, 4.34, 5.92); g.add(lamp);
+    const lg = makeGlowSprite(0xb8ffcf, 1.8, 0.4); lg.position.copy(lamp.position); g.add(lg);
+  }
+  structures.ghostManor = { group: g, winMats: winMats, doorGlow: doorGlow, bats: bats, mists: mists, wisps: wisps };
 }
 
 /* ----- 鬼屋室内走廊（第一人称鬼屋关卡场景，放在地下 y=-150） ----- */
